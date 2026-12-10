@@ -63,7 +63,17 @@
       if (/different device/i.test(er.error || '')) status = 'pubkey_mismatch';
       else if (/not found|no matching/i.test(er.error || '')) status = 'not_found';
     }
-    return { status: status, contributorEmail: er.email, error: er.error };
+    return {
+      status: status,
+      contributorEmail: er.email,
+      error: er.error,
+      // Edgar's resend cooldown (KAN-51) answers ok:true + cooldown:true +
+      // retry_after_s. Swallowing those makes a suppressed resend look like an
+      // unexplained "still pending".
+      cooldown: er.cooldown === true,
+      retryAfterS: er.retry_after_s,
+      resent: er.resent === true
+    };
   }
 
   async function submitEmailEvent(eventName, fields) {
@@ -155,6 +165,26 @@
     return kp.publicKey;
   }
 
+  // Read-only probe: does THIS browser already hold the key pair?
+  // Goes through the client's own storage layer so it honours
+  // publicKeyKey/privateKeyKey (including the library's legacy
+  // `publicKey`/`privateKey` fallback), and so it cannot mint anything as a
+  // side effect -- loadKeyPair() only reads. This is the whole difference
+  // between "this link can work here" and "generate a key we'd throw away"
+  // (KAN-234).
+  function hasLocalKeypair() {
+    try {
+      if (client.storage && typeof client.storage.loadKeyPair === 'function') {
+        if (client.storage.loadKeyPair()) return true;
+      }
+    } catch (e) { /* fall through to the direct read */ }
+    try {
+      return !!(localStorage.getItem('publicKey') && localStorage.getItem('privateKey'));
+    } catch (e) {
+      return false;
+    }
+  }
+
   // ─── AUTH FLOW ─────────────────────────────────────────────────────
 
   async function initAuth() {
@@ -206,6 +236,7 @@
       hide('wl-auth-form');
       verifyMessageSentTo(email);
       show('wl-verify-state');
+      hide('wl-verify-newlink');
       document.getElementById('wl-verify-check').style.display = '';
     } catch (e) {
       // Re-show the form: the error element lives outside it, but the retry
@@ -237,18 +268,116 @@
     }
   });
 
+  // "Send a new link to this device" (KAN-234) -- the device-switch recovery
+  // path. A key pair MUST be minted here, because the new link has to verify
+  // THIS browser. This is the only place on the verify screen that generates
+  // a key, and only in response to an explicit tap.
+  var verifyNewLinkBtn = document.getElementById('wl-verify-newlink');
+  if (verifyNewLinkBtn) {
+    verifyNewLinkBtn.addEventListener('click', async function() {
+      var btn = verifyNewLinkBtn;
+      var email = getEmail() || (document.getElementById('wl-email').value || '').trim();
+      hide('wl-verify-error');
+      if (!email || email.indexOf('@') === -1) {
+        // Nothing on file for this device: the form is the only way forward,
+        // and it re-runs handleAuth()'s own validation.
+        show('wl-auth-form');
+        error('wl-auth-error', 'Enter the email address you used, and we’ll send a fresh link.');
+        return;
+      }
+      var idleText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        await ensureKeypair();
+        setEmail(email);
+        var result = await registerEmailFixed(email);
+        var er = result.emailRegistration;
+        if (result.ok && er && er.status === 'activated') {
+          showGallery();
+          return;
+        }
+        if (!result.ok) {
+          error('wl-verify-error', result.error || 'Could not send a new link. Try again.');
+        } else if (er && er.cooldown) {
+          // KAN-51 cooldown: a link went out moments ago. Say how long,
+          // instead of pretending nothing happened.
+          error('wl-verify-error', 'A link was sent moments ago — wait ' +
+            (er.retryAfterS || 60) + 's, or check your inbox for that one.');
+        } else {
+          verifyMessageSentTo(email);
+          btn.style.display = 'none';
+          hide('wl-verify-error');
+          document.getElementById('wl-verify-check').style.display = '';
+        }
+        btn.disabled = false;
+        btn.textContent = idleText;
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = idleText;
+        error('wl-verify-error', 'Error: ' + e.message);
+      }
+    });
+  }
+
   // ─── VERIFY REDIRECT ───────────────────────────────────────────────
+
+  // Same explanation the dapp's create_signature.html gives: two entry points
+  // to the same dead end, so the sentence must not change depending on which
+  // page the link was opened on.
+  var NO_KEY_MESSAGE = 'This is not the original browser that started registration. ' +
+    'Send a new link to this device, then open that one here.';
+
+  // vk is a live one-time secret and em is a customer address: neither should
+  // linger in the address bar, history, or a shared screenshot once read.
+  // Mirrors the dapp's stripVerifyParamsFromUrl().
+  function stripVerifyParamsFromUrl() {
+    try {
+      var u = new URL(window.location.href);
+      if (!u.searchParams.has('vk') && !u.searchParams.has('em')) return;
+      u.searchParams.delete('vk');
+      u.searchParams.delete('em');
+      history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+    } catch (e) { /* no history API: harmless, leave the URL alone */ }
+  }
+
+  // Shared end-state for "this browser cannot use this link": explain, offer
+  // the recovery button, and hide Check Status -- polling Edgar from here
+  // could only ever report pending, because nothing was submitted.
+  function showVerifyNeedsNewLink(email) {
+    verifyMessage(NO_KEY_MESSAGE);
+    var input = document.getElementById('wl-email');
+    if (input && email) input.value = email;
+    hide('wl-verify-check');
+    var btn = document.getElementById('wl-verify-newlink');
+    if (!btn) return;
+    btn.style.display = '';
+    btn.disabled = false;
+    btn.textContent = 'Send a new link to this device';
+  }
 
   async function verifyFromEmailLink(email, vk) {
     show('wl-auth');
     hide('wl-auth-form');
     show('wl-verify-state');
-    document.getElementById('wl-verify-check').style.display = 'none';
+    hide('wl-verify-check');
+    hide('wl-verify-error');
     verifyMessage('Verifying your email…');
     setEmail(email);
 
+    // No key in this browser means no Edgar call can succeed: the
+    // [EMAIL VERIFICATION EVENT] is signed with whatever key this browser
+    // holds, and Edgar only matches it against the registration the link was
+    // minted for. ensureKeypair() used to run first, so opening a link on a
+    // phone minted a brand-new key, POSTed it, and came back as an opaque
+    // pubkey_mismatch after a pointless round trip. Refuse locally (KAN-234).
+    if (!hasLocalKeypair()) {
+      stripVerifyParamsFromUrl();
+      showVerifyNeedsNewLink(email);
+      return;
+    }
+
     try {
-      await ensureKeypair();
       var result = await verifyEmailFixed(email, vk);
       var erStatus = result.emailRegistration && result.emailRegistration.status;
 
@@ -257,18 +386,28 @@
       // so treat it the same as activated rather than showing a failure for
       // something that already worked. Matches oracle's handling.
       if (result.ok && (erStatus === 'activated' || erStatus === 'already_consumed')) {
-        history.replaceState(null, '', window.location.pathname);
+        stripVerifyParamsFromUrl();
         showGallery();
-      } else {
-        // Edgar's most common failure here is pubkey_mismatch (the link was
-        // opened on a different device/browser than the one that
-        // registered -- see verifyMessageSentTo()'s tip) and it already
-        // returns a specific, actionable message for that. Surface it
-        // instead of a generic string that leaves the real cause a mystery.
-        verifyMessage(result.error || 'Verification did not succeed. Try registering again.');
-        show('wl-auth-form');
+        return;
       }
+
+      // A key exists but belongs to a different registration. Same dead end as
+      // having no key at all, so same explanation and same recovery button
+      // rather than Edgar's raw string.
+      if (erStatus === 'pubkey_mismatch') {
+        stripVerifyParamsFromUrl();
+        showVerifyNeedsNewLink(email);
+        return;
+      }
+
+      // Everything else is recoverable in this browser (network blip, expired
+      // key), so fall back to the form -- the error element lives outside it,
+      // so it stays readable when the form is shown again.
+      stripVerifyParamsFromUrl();
+      verifyMessage(result.error || 'Verification did not succeed. Try registering again.');
+      show('wl-auth-form');
     } catch (e) {
+      stripVerifyParamsFromUrl();
       verifyMessage('Error: ' + e.message + '. Try registering again.');
       show('wl-auth-form');
     }

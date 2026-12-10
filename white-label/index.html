@@ -89,6 +89,10 @@ footer { background-color: var(--color-primary); color: white; padding: 3rem 2re
       <div class="wl-verify-icon">&#9993;</div>
       <p id="wl-verify-msg"></p>
       <button id="wl-verify-check" class="wl-btn">Check Status</button>
+      <!-- Device-switch recovery (KAN-234). Hidden until we know this browser
+           has no usable key, because "send a new link" is only the right
+           action in that case. -->
+      <button id="wl-verify-newlink" class="wl-btn" type="button" style="display:none">Send a new link to this device</button>
       <p id="wl-verify-error" class="wl-error" role="alert" aria-live="polite" style="display:none"></p>
     </div>
   </section>
