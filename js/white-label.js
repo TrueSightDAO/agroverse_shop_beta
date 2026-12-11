@@ -160,7 +160,18 @@
   async function initAuth() {
     await ensureKeypair();
     if (client.publicKey && getEmail()) {
-      showGallery();
+      // This browser holds a key AND an email was stored, so it has registered
+      // before. Polling is the only safe way to learn whether the emailed link
+      // was clicked: re-submitting [EMAIL REGISTERED EVENT] here would fire a
+      // fresh verification email on EVERY page load. Show the verify state
+      // immediately -- not an email form the user does not need -- and let
+      // polling resolve a key that is already ACTIVE to the gallery.
+      show('wl-auth');
+      hide('wl-auth-form');
+      verifyMessageSentTo(getEmail());
+      show('wl-verify-state');
+      document.getElementById('wl-verify-check').style.display = '';
+      startStatusPolling(true);
       return;
     }
     show('wl-auth');
@@ -223,18 +234,152 @@
     if (e.key === 'Enter') { e.preventDefault(); handleAuth(); }
   });
 
-  document.getElementById('wl-verify-check').addEventListener('click', async function() {
-    try {
-      var result = await registerEmailFixed(getEmail());
-      var er = result.emailRegistration;
-      if (er && er.status === 'activated') {
-        showGallery();
-      } else {
-        error('wl-verify-error', 'Still pending. Check your inbox and click the verification link.');
-      }
-    } catch(e) {
-      error('wl-verify-error', 'Error: ' + e.message);
+  // ─── SIGN-IN STATUS POLLING (KAN-233 shop half) ────────────────────
+  //
+  // "Check Status" used to re-submit [EMAIL REGISTERED EVENT] on every press.
+  // Server-side that re-submit re-ran registration and fired a FRESH
+  // verification email each time, so a user who had already clicked their link
+  // got another email instead of their gallery. It now polls a read-only
+  // endpoint and never writes anything.
+  //
+  // encodeURIComponent(publicKey) is NOT optional. An RSA SPKI public key is
+  // ~392 base64 chars and typically contains several '+'; in a query string
+  // '+' is decoded to a SPACE server-side, so an unencoded key matches no
+  // signature row and the endpoint answers 200 {"status":"NONE"} forever. That
+  // is a silent wrong answer with no error to catch -- confirmed live against
+  // edgar.truesight.me on 2026-12-10 (same key: unencoded -> NONE, encoded ->
+  // VERIFYING). Pinned by tests/white-label-signin-status.spec.ts.
+  var STATUS_POLL_FIRST_MS = 3000;   // first poll interval
+  var STATUS_POLL_MAX_MS = 10000;    // backoff ceiling
+  var STATUS_POLL_STOP_MS = 120000;  // ~2 min, then hand control back
+
+  var statusPollTimer = null;
+  var statusPollStartedAt = 0;
+  var statusPollDelay = STATUS_POLL_FIRST_MS;
+
+  function stopStatusPolling() {
+    if (statusPollTimer) { clearTimeout(statusPollTimer); statusPollTimer = null; }
+  }
+
+  function setCheckBusy(busy) {
+    var btn = document.getElementById('wl-verify-check');
+    if (!btn) return;
+    btn.disabled = !!busy;
+    btn.textContent = busy ? 'Checking…' : 'Check again';
+  }
+
+  // Read-only. Returns a normalised status; never throws.
+  async function fetchSignInStatus(publicKey) {
+    var url = EDGAR_BASE + '/dao/email_registration_status?public_key=' +
+      encodeURIComponent(publicKey);
+    var resp = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+    var body = await resp.json().catch(function() { return {}; });
+    if (!resp.ok) {
+      return { status: 'ERROR', error: body.error || ('HTTP ' + resp.status) };
     }
+    return {
+      status: (body.status || 'NONE').toUpperCase(),
+      emailLastSent: body.email_last_sent || null,
+      resendAvailableInS: body.resend_available_in_s || 0
+    };
+  }
+
+  // NONE and NO_KEY both end the same way: polling cannot resolve this, and the
+  // only way forward is re-entering the email. initAuth() hides #wl-auth-form
+  // for a returning browser, so copy that says "sign in above" pointed at a form
+  // that was not on screen. Put the form back, prefill the address we already
+  // hold, and write the explanation to #wl-auth-error -- #wl-verify-error lives
+  // INSIDE the state being hidden, so a message written there vanishes with it.
+  function revealSignInForm(message) {
+    stopStatusPolling();
+    setCheckBusy(false);
+    hide('wl-verify-state');
+    document.getElementById('wl-verify-check').style.display = 'none';
+    var email = getEmail();
+    var input = document.getElementById('wl-email');
+    if (input && email && !input.value) input.value = email;
+    show('wl-auth-form');
+    error('wl-auth-error', message);
+  }
+
+  // One poll. Never generates a keypair, never POSTs -- only reads.
+  async function pollSignInStatusOnce() {
+    var pk = client.publicKey;
+    if (!pk) {
+      // No key in THIS browser. There is nothing to ask Edgar about, and
+      // generating one here would create a throwaway identity and orphan the
+      // real key (the Gmail in-app webview has storage isolated from Safari).
+      // So: say so, and make no network call at all.
+      revealSignInForm(
+        'This browser has no sign-in key. Open the link in the same browser ' +
+        'you registered with, or sign in again with your email address.');
+      return 'NO_KEY';
+    }
+
+    var result;
+    try {
+      result = await fetchSignInStatus(pk);
+    } catch (e) {
+      result = { status: 'ERROR', error: e.message };
+    }
+
+    if (result.status === 'ACTIVE') {
+      stopStatusPolling();
+      setCheckBusy(false);
+      hide('wl-verify-error');
+      showGallery();
+      return 'ACTIVE';
+    }
+    if (result.status === 'NONE') {
+      // This key is not registered server-side (different browser, or the
+      // registration never landed). Polling cannot resolve that by itself.
+      revealSignInForm(
+        'This browser is not registered yet. Sign in with your email address to ' +
+        'send yourself a fresh link.');
+      return 'NONE';
+    }
+    if (result.status === 'ERROR') {
+      error('wl-verify-error', 'Could not reach the server: ' + result.error);
+    } else {
+      error('wl-verify-error',
+        'Still pending. Check your inbox and click the verification link.');
+    }
+    return result.status;
+  }
+
+  async function statusPollTick() {
+    var status = await pollSignInStatusOnce();
+    if (status === 'ACTIVE' || status === 'NONE' || status === 'NO_KEY') return;
+    statusPollDelay = STATUS_POLL_MAX_MS; // 3s first, then every 10s
+    scheduleStatusPoll();
+  }
+
+  function scheduleStatusPoll() {
+    if (Date.now() - statusPollStartedAt >= STATUS_POLL_STOP_MS) {
+      stopStatusPolling();
+      setCheckBusy(false);
+      error('wl-verify-error',
+        'Still not verified. Click the link in your email, then press "Check again".');
+      return;
+    }
+    statusPollTimer = setTimeout(statusPollTick, statusPollDelay);
+  }
+
+  // `immediate` is for page load: a returning user on a browser that already
+  // holds a key should get the answer now rather than after the 3s first
+  // interval, and a verified one must not flash "still pending" on the way.
+  function startStatusPolling(immediate) {
+    stopStatusPolling();
+    statusPollStartedAt = Date.now();
+    statusPollDelay = STATUS_POLL_FIRST_MS;
+    hide('wl-verify-error');
+    setCheckBusy(true);
+    if (immediate) { statusPollTick(); return; }
+    scheduleStatusPoll();
+  }
+
+  document.getElementById('wl-verify-check').addEventListener('click', function() {
+    startStatusPolling();
   });
 
   // ─── VERIFY REDIRECT ───────────────────────────────────────────────
