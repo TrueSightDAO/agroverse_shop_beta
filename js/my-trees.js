@@ -359,12 +359,20 @@
 
   // ---- boot --------------------------------------------------------------
 
+  // A device counts as "linked" only when it holds a keypair AND a remembered
+  // address. A remembered email alone is NOT enough: that is a half-state
+  // (e.g. the user cleared keys, or finished an email flow without a keypair)
+  // and treating it as linked would show a device bar for an identity this
+  // browser cannot actually prove. Fall back to the form and re-link.
   const remembered = getEmail();
-  if (remembered && remembered.indexOf('@') !== -1) {
-    // Returning visitor: skip the form entirely.
+  const linked = hasKeypair() && remembered && remembered.indexOf('@') !== -1;
+
+  if (linked) {
+    // Returning linked visitor: skip the form entirely.
     showLinked(remembered);
     lookup(remembered);
   } else {
+    if (remembered) clearEmail();
     showForm('');
   }
 })();
