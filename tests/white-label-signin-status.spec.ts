@@ -421,3 +421,139 @@ test.describe('mobile engines render the sign-in surface', () => {
     }
   }
 });
+
+/**
+ * KAN-234 (rescoped) — in-app webview HARD BLOCK, decided Gary via Envoy.
+ *
+ * A link opened inside Gmail / Instagram / Facebook's in-app browser runs in a
+ * storage sandbox that is not the user's real Safari or Chrome. A key minted
+ * there can never verify, because the emailed link opens in the REAL browser
+ * with a DIFFERENT keystore -- so the user loops on "check your email" and an
+ * orphaned key is left behind.
+ *
+ * The ordering is the specification, not an implementation detail: the guard
+ * must run BEFORE ensureKeypair(). A block that runs after minting still leaves
+ * the orphan and merely explains it afterwards. So these tests do not assert on
+ * copy -- they trap crypto.subtle.generateKey and require ZERO calls.
+ */
+const GMAIL_IOS_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/283.0.58  Mobile/15E148 Safari/604.1';
+const GMAIL_ANDROID_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36; wv';
+const INSTAGRAM_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 309.0.0.32.116 (iPhone14,5; iOS 17_0; en_US; en-US; scale=3.00; 1170x2532; 506851671)';
+
+test.describe('KAN-234 webview guard: block BEFORE any key is minted', () => {
+  test.describe('Gmail iOS webview', () => {
+    test.use({ userAgent: GMAIL_IOS_UA, viewport: { width: 390, height: 844 } });
+
+    test('fresh storage: shows the notice, hides the form, mints NO key, calls nothing', async ({ page }) => {
+      await countKeyGeneration(page);
+      const stub = await stubEdgar(page);
+
+      await page.goto(WL_PATH);
+
+      await expect(page.locator('#wl-auth-webview')).toBeVisible();
+      await expect(page.locator('#wl-auth-form')).toBeHidden();
+      await expect(page.locator('#wl-verify-state')).toBeHidden();
+
+      // THE assertion. Unit-passing code that mints then blocks would pass
+      // every visual check above and still be the original bug.
+      expect(await keygens(page)).toBe(0);
+
+      // A blocked browser must not touch Edgar at all -- no status poll, no
+      // registration, no verification email fired from a sandbox.
+      expect(stub.calls.status).toHaveLength(0);
+      expect(stub.calls.register).toBe(0);
+
+      // Mobile gate: no horizontal scroll at 390px.
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(1);
+    });
+
+    test('a returning browser with a REAL key is still blocked and still mints nothing', async ({ page }) => {
+      await countKeyGeneration(page);
+      const stub = await stubEdgar(page);
+      await seedReturningBrowser(page);
+
+      await page.goto(WL_PATH);
+
+      await expect(page.locator('#wl-auth-webview')).toBeVisible();
+      await expect(page.locator('#wl-verify-state')).toBeHidden();
+      expect(await keygens(page)).toBe(0);
+      // The existing key must NOT be polled: polling here would resolve to
+      // ACTIVE and let the user into a gallery parked in a throwaway sandbox.
+      expect(stub.calls.status).toHaveLength(0);
+    });
+  });
+
+  test.describe('Gmail Android webview', () => {
+    test.use({ userAgent: GMAIL_ANDROID_UA, viewport: { width: 390, height: 844 } });
+
+    test('blocked, no key, no Edgar call', async ({ page }) => {
+      await countKeyGeneration(page);
+      const stub = await stubEdgar(page);
+      await page.goto(WL_PATH);
+      await expect(page.locator('#wl-auth-webview')).toBeVisible();
+      await expect(page.locator('#wl-auth-form')).toBeHidden();
+      expect(await keygens(page)).toBe(0);
+      expect(stub.calls.status).toHaveLength(0);
+    });
+  });
+
+  test.describe('Instagram in-app browser', () => {
+    test.use({ userAgent: INSTAGRAM_UA, viewport: { width: 360, height: 800 } });
+
+    test('blocked, no key, no Edgar call', async ({ page }) => {
+      await countKeyGeneration(page);
+      const stub = await stubEdgar(page);
+      await page.goto(WL_PATH);
+      await expect(page.locator('#wl-auth-webview')).toBeVisible();
+      expect(await keygens(page)).toBe(0);
+      expect(stub.calls.status).toHaveLength(0);
+    });
+  });
+
+  /**
+   * The false-positive guard. If the detection regex is too greedy it blocks
+   * real browsers and every returning user is locked out -- a worse failure
+   * than the bug being fixed.
+   */
+  test.describe('real mobile Safari must NOT be blocked', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      viewport: { width: 390, height: 844 },
+    });
+
+    test('form shown, notice hidden, key minted normally', async ({ page }) => {
+      await countKeyGeneration(page);
+      await stubEdgar(page);
+      await page.goto(WL_PATH);
+      await expect(page.locator('#wl-auth-form')).toBeVisible();
+      await expect(page.locator('#wl-auth-webview')).toBeHidden();
+
+      // POSITIVE CONTROL for every `keygens === 0` above. If the counter were
+      // silently broken, all those zero-assertions would pass for the wrong
+      // reason and prove nothing. A real browser in fresh storage MUST mint.
+      expect(await keygens(page)).toBeGreaterThan(0);
+    });
+  });
+
+  test.describe('real Android Chrome must NOT be blocked', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36',
+      viewport: { width: 390, height: 844 },
+    });
+
+    test('form shown, notice hidden', async ({ page }) => {
+      await stubEdgar(page);
+      await page.goto(WL_PATH);
+      await expect(page.locator('#wl-auth-form')).toBeVisible();
+      await expect(page.locator('#wl-auth-webview')).toBeHidden();
+    });
+  });
+});
