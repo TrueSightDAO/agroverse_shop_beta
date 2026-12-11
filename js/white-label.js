@@ -155,9 +155,67 @@
     return kp.publicKey;
   }
 
+  // ─── IN-APP WEBVIEW GUARD ───────────────────────────────────────
+  // A link opened inside Gmail / Instagram / Facebook / LinkedIn's in-app
+  // browser runs in a storage sandbox that is NOT the user's real Safari or
+  // Chrome. A key minted here can never verify: the emailed link opens in the
+  // real browser, which has a different keystore, so the user sits in an
+  // endless "check your email" loop and leaves an orphaned key behind.
+  //
+  // The guard MUST run before ensureKeypair(). Detecting the webview after the
+  // key exists is the same bug with extra steps -- it still mints the orphan
+  // and only then explains it. That ordering is the whole point, and it is
+  // asserted directly: a test traps key generation and requires zero calls.
+  //
+  // Gmail on iOS reports a UA indistinguishable from real Safari, but it
+  // injects GSA/ into it -- which is the only reason this is detectable at all.
+  function isInAppWebView() {
+    var ua = navigator.userAgent || '';
+    // Android webviews end with "; wv" and NO closing paren, while some
+    // variants write "wv)". Requiring the paren (as this did first) silently
+    // missed every Gmail-Android link -- a false NEGATIVE, which fails open and
+    // is worse than a false positive because the block just never renders.
+    if (/FBAN|FBAV|FB_IAB|Instagram|Line\/|Twitter|LinkedInApp|MicroMessenger|Snapchat|Pinterest|musical_ly|BytedanceWebview|GSA\/|;\s*wv\b/i.test(ua)) {
+      return true;
+    }
+
+    // iOS in-app webviews are indistinguishable by POSITIVE marker: the Gmail
+    // iOS webview sends no "; wv", no "GSA/", no "FBAN" -- it sends a UA that
+    // is simply real Safari MINUS two tokens. That absence is the signal.
+    //
+    //   real iOS Safari  ... Version/17.0 Mobile/15E148 Safari/604.1   (both)
+    //   Gmail iOS        ... Mobile/15E148                             (neither)
+    //
+    // So on an iOS platform, WebKit present but the Safari product/version
+    // tokens absent, means an embedded webview. This was a real false negative:
+    // the positive-marker-only rule let every Gmail-iOS link straight through,
+    // and Gmail-iOS is the single most common way these links get opened.
+    //
+    // Third-party iOS browsers are explicitly spared: Chrome (CriOS),
+    // Firefox (FxiOS), Edge (EdgiOS) and Opera (OPiOS) have their own
+    // persistent storage, so blocking them would be a false POSITIVE that
+    // breaks a browser that would have worked.
+    var isIOS = /iPhone|iPad|iPod/i.test(ua);
+    if (isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) {
+      if (!/Safari\//.test(ua) || !/Version\//.test(ua)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ─── AUTH FLOW ─────────────────────────────────────────────────────
 
   async function initAuth() {
+    // Guard FIRST, before any key is minted and before any Edgar call.
+    if (isInAppWebView()) {
+      show('wl-auth');
+      hide('wl-auth-form');
+      hide('wl-verify-state');
+      hide('wl-auth-error');
+      show('wl-auth-webview');
+      return;
+    }
     await ensureKeypair();
     if (client.publicKey && getEmail()) {
       // This browser holds a key AND an email was stored, so it has registered
