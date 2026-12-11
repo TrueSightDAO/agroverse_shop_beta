@@ -230,19 +230,105 @@ test.describe('wl-verify-check polls instead of re-registering', () => {
     expect(await keygens(page)).toBe(0);
   });
 
-  test('NONE: stops polling and says the browser is not registered', async ({ page }) => {
+  test('NONE: stops polling and REVEALS a usable sign-in form, not a dead end', async ({ page }) => {
     await seedReturningBrowser(page);
     const stub = await stubEdgar(page);
     stub.state.status = 'NONE';
 
     await page.goto(WL_PATH);
-    await expect(page.locator('#wl-verify-error')).toContainText(/not registered/i, { timeout: 20000 });
+
+    // The old copy said "sign in with your email address above" while
+    // initAuth() had hidden #wl-auth-form -- a promise pointing at a form that
+    // was not on screen. The form must actually come back.
+    await expect(page.locator('#wl-auth-form')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#wl-email')).toBeVisible();
+
+    // Prefilled with the address we already hold, so the user does not retype it.
+    await expect(page.locator('#wl-email')).toHaveValue(EMAIL);
+
+    // The explanation lands in #wl-auth-error, NOT #wl-verify-error: the verify
+    // state is hidden, so a message written inside it would vanish with it.
+    await expect(page.locator('#wl-auth-error')).toContainText(/not registered/i);
+
+    // The state that promised a form is gone, along with its own controls.
+    await expect(page.locator('#wl-verify-state')).toBeHidden();
+    await expect(page.locator('#wl-verify-check')).toBeHidden();
+
+    // KAN-232 measurable gate: the button must be tappable.
+    const box = await page.locator('#wl-auth-btn').boundingBox();
+    expect(box, '#wl-auth-btn must be laid out').not.toBeNull();
+    expect(box!.height, '#wl-auth-btn must be >= 44px tall').toBeGreaterThanOrEqual(44);
 
     const settled = stub.calls.status.length;
     await page.waitForTimeout(12000);
     expect(stub.calls.status.length, 'an unregistered key must not keep polling').toBe(settled);
     expect(stub.calls.register).toBe(0);
   });
+
+  // Envoy's blocker verified under the KAN-232 mobile gate as well: the reveal
+  // has to work on a phone, which is where a white-label sign-in link is opened.
+  for (const { engineName, engineType, deviceName, width } of [
+    { engineName: 'WebKit', engineType: webkit, deviceName: 'iPhone 13', width: 390 },
+    { engineName: 'Chromium', engineType: chromium, deviceName: 'Galaxy S9+', width: 390 },
+  ] as const) {
+    test(`${engineName} @ ${width}px — NONE reveals a usable, tappable sign-in form`, async () => {
+      const engine = await engineType.launch();
+      const ctx = await engine.newContext({
+        ...devices[deviceName],
+        viewport: { width, height: 780 },
+      });
+      const page = await ctx.newPage();
+      await seedReturningBrowser(page);
+      const stub = await stubEdgar(page);
+      stub.state.status = 'NONE';
+
+      const ua = await page.evaluate(() => navigator.userAgent);
+      if (engineName === 'WebKit') {
+        expect(ua, 'WebKit must not be Chromium in disguise').toContain('AppleWebKit');
+        expect(ua, 'WebKit must not report Chrome').not.toMatch(/Chrome\//);
+      }
+
+      await page.goto(WL_PATH);
+
+      await expect(page.locator('#wl-auth-form')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('#wl-email')).toBeVisible();
+      await expect(page.locator('#wl-email')).toHaveValue(EMAIL);
+      await expect(page.locator('#wl-auth-error')).toContainText(/not registered/i);
+      await expect(page.locator('#wl-verify-state')).toBeHidden();
+
+      // KAN-232 measurable gates on the revealed form
+      const btn = page.locator('#wl-auth-btn');
+      const box = await btn.boundingBox();
+      expect(box, 'sign-in button must be laid out').not.toBeNull();
+      expect(box!.height, 'tap target >= 44px').toBeGreaterThanOrEqual(44);
+      expect(box!.width, 'tap target >= 44px').toBeGreaterThanOrEqual(44);
+
+      const inputFont = await page.locator('#wl-email').evaluate(
+        (el) => parseFloat(getComputedStyle(el).fontSize),
+      );
+      expect(inputFont, 'input >= 16px so iOS does not zoom on focus').toBeGreaterThanOrEqual(16);
+
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `no horizontal scroll at ${width}px`).toBeLessThanOrEqual(1);
+
+      await test.info().attach(`none-reveal-${engineName}-${width}.png`, {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      });
+
+      await ctx.close();
+      await engine.close();
+    });
+  }
+
+  // NO_KEY (no key material in this browser) cannot be reached from a page load:
+  // initAuth() calls ensureKeypair() before anything renders, so every browser
+  // gets a key and the poll then answers NONE. The revealSignInForm() branch for
+  // NO_KEY is therefore defence in depth -- it becomes testable only once minting
+  // moves to on-demand (parked: KAN-234, awaiting the on-demand-minting decision).
+  // Asserting it today would be a test that can never fail, so it is not written.
 });
 
 test.describe('mobile engines render the sign-in surface', () => {
@@ -267,6 +353,18 @@ test.describe('mobile engines render the sign-in surface', () => {
         await seedReturningBrowser(page);
         const stub = await stubEdgar(page);
         stub.state.status = 'VERIFYING';
+
+        // 0. PROVE the engine is really what the test name claims. An earlier
+        // version of this block was titled "iPhone 13 (WebKit)" but ran on the
+        // chromium project -- a green test that never touched WebKit. A name is
+        // not evidence, so assert the user agent itself.
+        const ua = await page.evaluate(() => navigator.userAgent);
+        if (engineName === 'WebKit') {
+          expect(ua, 'WebKit must not be Chromium in disguise').toContain('AppleWebKit');
+          expect(ua, 'WebKit must not report Chrome').not.toMatch(/Chrome\//);
+        } else {
+          expect(ua, 'Chromium must report Chrome').toMatch(/Chrome\//);
+        }
 
         await page.goto(WL_PATH);
 

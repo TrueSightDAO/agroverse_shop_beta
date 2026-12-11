@@ -284,6 +284,24 @@
     };
   }
 
+  // NONE and NO_KEY both end the same way: polling cannot resolve this, and the
+  // only way forward is re-entering the email. initAuth() hides #wl-auth-form
+  // for a returning browser, so copy that says "sign in above" pointed at a form
+  // that was not on screen. Put the form back, prefill the address we already
+  // hold, and write the explanation to #wl-auth-error -- #wl-verify-error lives
+  // INSIDE the state being hidden, so a message written there vanishes with it.
+  function revealSignInForm(message) {
+    stopStatusPolling();
+    setCheckBusy(false);
+    hide('wl-verify-state');
+    document.getElementById('wl-verify-check').style.display = 'none';
+    var email = getEmail();
+    var input = document.getElementById('wl-email');
+    if (input && email && !input.value) input.value = email;
+    show('wl-auth-form');
+    error('wl-auth-error', message);
+  }
+
   // One poll. Never generates a keypair, never POSTs -- only reads.
   async function pollSignInStatusOnce() {
     var pk = client.publicKey;
@@ -292,11 +310,9 @@
       // generating one here would create a throwaway identity and orphan the
       // real key (the Gmail in-app webview has storage isolated from Safari).
       // So: say so, and make no network call at all.
-      stopStatusPolling();
-      setCheckBusy(false);
-      error('wl-verify-error',
+      revealSignInForm(
         'This browser has no sign-in key. Open the link in the same browser ' +
-        'you registered with, or sign in again above.');
+        'you registered with, or sign in again with your email address.');
       return 'NO_KEY';
     }
 
@@ -317,10 +333,9 @@
     if (result.status === 'NONE') {
       // This key is not registered server-side (different browser, or the
       // registration never landed). Polling cannot resolve that by itself.
-      stopStatusPolling();
-      setCheckBusy(false);
-      error('wl-verify-error',
-        'This browser is not registered yet. Sign in with your email address above.');
+      revealSignInForm(
+        'This browser is not registered yet. Sign in with your email address to ' +
+        'send yourself a fresh link.');
       return 'NONE';
     }
     if (result.status === 'ERROR') {
