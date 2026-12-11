@@ -53,6 +53,13 @@ nav {
 .mobile-menu-toggle {
     display: none;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    /* WCAG 2.5.5 / project mobile gate: tap target must be >=44x44px.
+       The bare button measured 41x43 (25px lines + 0.5rem padding), just under
+       the gate. min-size guarantees the target without enlarging the glyphs. */
+    min-width: 44px;
+    min-height: 44px;
     background: transparent;
     border: none;
     cursor: pointer;
