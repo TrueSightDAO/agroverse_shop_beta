@@ -1,0 +1,325 @@
+// @ts-check
+/**
+ * KAN-233 (shop half / U2) — "Check Status" must POLL, never re-register.
+ *
+ * Regression 1: the old handler re-submitted [EMAIL REGISTERED EVENT], and
+ * Edgar re-ran registration on every re-submit, firing a FRESH verification
+ * email each time. A user who had already clicked their link got another
+ * email instead of their gallery.
+ *
+ * Regression 2 (silent): an RSA SPKI public key is base64 and routinely
+ * contains '+'. In a query string '+' decodes to a SPACE, so an unencoded key
+ * matches no signature row and Edgar answers HTTP 200 {"status":"NONE"}
+ * forever — a wrong answer with no error to catch. Measured live against
+ * edgar.truesight.me on 2026-12-10 with one key: unencoded -> NONE,
+ * encodeURIComponent -> ACTIVE.
+ *
+ * Regression 3: `initAuth()` showed the email form to a browser that had
+ * already registered, and minted a key unconditionally on every page load.
+ * A returning user who was in fact verified saw a sign-in form, not their
+ * gallery; a link opened in an in-app webview minted a throwaway key.
+ */
+import { test, expect, devices, webkit, chromium } from '@playwright/test';
+import { generateKeyPairSync } from 'node:crypto';
+
+const WL_PATH = '/white-label/index.html';
+const EDGAR = 'https://edgar.truesight.me';
+
+/**
+ * A REAL RSA-2048 keypair whose SPKI base64 contains BOTH '+' and '/'.
+ *
+ * Both matter. '+' is the character that decodes to a space and caused the
+ * silent NONE; '/' is more common in base64 and would still slip past an
+ * assertion that only looked for %2B. Generating (rather than hardcoding) also
+ * guarantees the private half is present: the dao-client's loadKeyPair()
+ * returns a pair only when BOTH localStorage keys exist, otherwise client
+ * .publicKey becomes '' and the page mints a fresh key — which would make the
+ * "zero keygen" assertions pass for the wrong reason.
+ */
+function makeKeypairWithBothChars(): { publicKey: string; privateKey: string } {
+  for (let i = 0; i < 500; i += 1) {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const priv = privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+    if (pub.includes('+') && pub.includes('/')) return { publicKey: pub, privateKey: priv };
+  }
+  throw new Error('could not generate an RSA key whose SPKI contains both + and /');
+}
+
+const FIXTURE = makeKeypairWithBothChars();
+const PK = FIXTURE.publicKey;
+const SK = FIXTURE.privateKey;
+const EMAIL = 'uat+kan233@truesight.me';
+
+type Stub = {
+  calls: { status: string[]; register: number };
+  /** Mutable so a test can flip pending -> ACTIVE mid-flow. */
+  state: { status: string; failFirst: number };
+};
+
+/**
+ * Stub Edgar. Records every outbound call so we can assert on encoding and on
+ * the ABSENCE of a registration POST — the two things that actually regressed.
+ * The POST body must satisfy BOTH conditions parseEmailRegistrationFixed()
+ * checks: body.signature_verification === 'success' AND an emailRegistration
+ * object with applicable/ok/event, or the UI treats success as failure.
+ */
+async function stubEdgar(page: import('@playwright/test').Page): Promise<Stub> {
+  const stub: Stub = { calls: { status: [], register: 0 }, state: { status: 'VERIFYING', failFirst: 0 } };
+  let n = 0;
+  await page.route(`${EDGAR}/**`, async (route) => {
+    const url = route.request().url();
+    if (url.includes('/dao/email_registration_status')) {
+      stub.calls.status.push(url);
+      n += 1;
+      if (n <= stub.state.failFirst) {
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ status: stub.state.status, email_last_sent: null, resend_available_in_s: 0 }),
+      });
+    }
+    if (url.includes('/dao/submit_contribution')) {
+      const body = route.request().postData() ?? '';
+      if (body.includes('EMAIL REGISTERED EVENT')) stub.calls.register += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'ok',
+          signature_verification: 'success',
+          emailRegistration: { applicable: true, ok: true, event: 'EMAIL REGISTERED', status: 'pending_verification' },
+        }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+  return stub;
+}
+
+/** Count real minting, so "no key was generated" is proven rather than assumed. */
+async function countKeyGeneration(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    w.__keygenCalls = 0;
+    const orig = w.crypto.subtle.generateKey.bind(w.crypto.subtle);
+    w.crypto.subtle.generateKey = (...args: unknown[]) => {
+      w.__keygenCalls += 1;
+      return orig(...args);
+    };
+  });
+}
+
+/** Seed a genuine keypair + stored email BEFORE load (publicKey is read in the constructor). */
+async function seedReturningBrowser(page: import('@playwright/test').Page) {
+  await page.addInitScript(
+    ([pk, sk, email]) => {
+      localStorage.setItem('publicKey', pk);
+      localStorage.setItem('privateKey', sk);
+      localStorage.setItem('agroverse_wl_email', email);
+    },
+    [PK, SK, EMAIL] as const,
+  );
+}
+
+const keygens = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => (window as any).__keygenCalls ?? 0); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+test.describe('wl-verify-check polls instead of re-registering', () => {
+  test('fresh browser: form, then real submit, then Check Status reads instead of writing', async ({ page }) => {
+    await countKeyGeneration(page);
+    const stub = await stubEdgar(page);
+
+    await page.goto(WL_PATH);
+    await expect(page.locator('#wl-auth-form')).toBeVisible();
+    await expect(page.locator('#wl-verify-check')).toBeHidden();
+
+    await page.fill('#wl-email', EMAIL);
+    await page.click('#wl-auth-btn');
+    await expect(page.locator('#wl-verify-state')).toBeVisible();
+    expect(stub.calls.register, 'the submit itself must register').toBeGreaterThan(0);
+
+    const registerAfterSubmit = stub.calls.register;
+    const pkInStorage = await page.evaluate(() => localStorage.getItem('publicKey'));
+    expect(pkInStorage, 'a keypair must exist after an explicit submit').not.toBeNull();
+
+    // Precondition: the minted key must actually contain the hostile chars, or
+    // the encoding assertions below would pass without exercising anything.
+    expect(pkInStorage!, "minted key must contain '+' to make the %2B assert meaningful").toContain('+');
+
+    await page.click('#wl-verify-check');
+    await expect.poll(() => stub.calls.status.length, { timeout: 20000 }).toBeGreaterThan(0);
+
+    for (const raw of stub.calls.status) {
+      // Semantic: it must decode back to the stored key byte-for-byte.
+      expect(new URL(raw).searchParams.get('public_key'), 'public_key must round-trip exactly').toBe(pkInStorage);
+      // Literal: '+' must go on the wire as %2B.
+      const q = raw.split('public_key=')[1]?.split('&')[0] ?? '';
+      expect(q, "'+' must be sent as %2B").toContain('%2B');
+      expect(q, 'no bare + may reach Edgar').not.toMatch(/\+/);
+    }
+    expect(stub.calls.register, 'Check Status must never re-submit EMAIL REGISTERED').toBe(registerAfterSubmit);
+    expect(await keygens(page), 'a submitted key already exists; nothing to mint').toBe(1);
+  });
+
+  test('pending state is restored on page load without re-registering or minting', async ({ page }) => {
+    await countKeyGeneration(page);
+    await seedReturningBrowser(page);
+    const stub = await stubEdgar(page);
+    stub.state.status = 'VERIFYING';
+
+    await page.goto(WL_PATH);
+
+    // A returning, not-yet-verified browser gets the verify state — NOT the form.
+    await expect(page.locator('#wl-verify-state')).toBeVisible();
+    await expect(page.locator('#wl-auth-form')).toBeHidden();
+    await expect(page.locator('#wl-verify-check')).toBeVisible();
+    await expect(page.locator('#wl-verify-msg')).toContainText(EMAIL);
+
+    // Polling starts on its own.
+    await expect.poll(() => stub.calls.status.length, { timeout: 20000 }).toBeGreaterThan(0);
+
+    const raw = stub.calls.status[0];
+    expect(new URL(raw).searchParams.get('public_key')).toBe(PK);
+    const q = raw.split('public_key=')[1]?.split('&')[0] ?? '';
+    expect(q, "'+' must be sent as %2B").toContain('%2B');
+    expect(q, "'/' must be sent as %2F").toContain('%2F');
+
+    // The whole point: a page load must not fire a fresh verification email.
+    expect(stub.calls.register, 'loading the page must not re-register').toBe(0);
+    expect(await keygens(page), 'a browser that already holds a key must not mint').toBe(0);
+  });
+
+  test('verified browser goes straight to the gallery on load', async ({ page }) => {
+    await countKeyGeneration(page);
+    await seedReturningBrowser(page);
+    const stub = await stubEdgar(page);
+    stub.state.status = 'ACTIVE';
+
+    await page.goto(WL_PATH);
+
+    await expect(page.locator('#wl-gallery')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#wl-auth-form')).toBeHidden();
+    expect(stub.calls.register, 'a verified browser must not re-register on load').toBe(0);
+    expect(await keygens(page)).toBe(0);
+  });
+
+  test('pending -> ACTIVE: Check Status signs in and polling settles', async ({ page }) => {
+    await countKeyGeneration(page);
+    await seedReturningBrowser(page);
+    const stub = await stubEdgar(page);
+    stub.state.status = 'VERIFYING';
+
+    await page.goto(WL_PATH);
+    await expect(page.locator('#wl-verify-state')).toBeVisible();
+    await expect.poll(() => stub.calls.status.length, { timeout: 20000 }).toBeGreaterThan(0);
+
+    // The user clicks their emailed link; the ALREADY-RUNNING poll must notice,
+    // with no further click. (The button is deliberately disabled while a poll
+    // is in flight, so clicking here is not a valid way to drive this.)
+    stub.state.status = 'ACTIVE';
+    await expect(page.locator('#wl-gallery')).toBeVisible({ timeout: 30000 });
+
+    const settled = stub.calls.status.length;
+    await page.waitForTimeout(12000); // past the 10s backoff ceiling
+    expect(stub.calls.status.length, 'polling must stop once ACTIVE').toBe(settled);
+    expect(stub.calls.register).toBe(0);
+    expect(await keygens(page)).toBe(0);
+  });
+
+  test('NONE: stops polling and says the browser is not registered', async ({ page }) => {
+    await seedReturningBrowser(page);
+    const stub = await stubEdgar(page);
+    stub.state.status = 'NONE';
+
+    await page.goto(WL_PATH);
+    await expect(page.locator('#wl-verify-error')).toContainText(/not registered/i, { timeout: 20000 });
+
+    const settled = stub.calls.status.length;
+    await page.waitForTimeout(12000);
+    expect(stub.calls.status.length, 'an unregistered key must not keep polling').toBe(settled);
+    expect(stub.calls.register).toBe(0);
+  });
+});
+
+test.describe('mobile engines render the sign-in surface', () => {
+  // Real engines. The previous version of this block was named "WebKit" but ran on the
+  // chromium project with an iPhone descriptor -- it exercised Chromium, not WebKit.
+  // KAN-232 requires the real engines at 360/390/430 with measurable gates.
+  const ENGINES: Array<[string, any, string]> = [
+    ['WebKit', webkit, 'iPhone 13'],
+    ['Chromium', chromium, 'Pixel 7'],
+  ];
+  const WIDTHS = [360, 390, 430];
+
+  for (const [engineName, engineType, deviceName] of ENGINES) {
+    for (const width of WIDTHS) {
+      test(`${engineName} @ ${width}px — pending on load, no h-scroll, tappable, 16px inputs`, async () => {
+        const engine = await engineType.launch();
+        const ctx = await engine.newContext({
+          ...devices[deviceName],
+          viewport: { width, height: 780 },
+        });
+        const page = await ctx.newPage();
+        await seedReturningBrowser(page);
+        const stub = await stubEdgar(page);
+        stub.state.status = 'VERIFYING';
+
+        await page.goto(WL_PATH);
+
+        // 1. pending state on load (not the form)
+        await expect(page.locator('#wl-verify-state')).toBeVisible();
+        await expect(page.locator('#wl-auth-form')).toBeHidden();
+
+        // 2. no horizontal scroll
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `no horizontal scroll at ${width}px`).toBeLessThanOrEqual(1);
+
+        // 3. tap target >= 44px (KAN-232 gate)
+        const btn = page.locator('#wl-verify-check');
+        await expect(btn).toBeVisible();
+        const box = await btn.boundingBox();
+        expect(box, 'Check Status must have a measurable box').not.toBeNull();
+        expect(box!.height, 'tap target height >= 44px').toBeGreaterThanOrEqual(44);
+        expect(box!.width, 'tap target width >= 44px').toBeGreaterThanOrEqual(44);
+
+        // 4. polling actually started
+        await expect.poll(() => stub.calls.status.length, { timeout: 20000 }).toBeGreaterThan(0);
+        expect(stub.calls.register, 'loading must never re-register').toBe(0);
+
+        await test.info().attach(`pending-${engineName}-${width}.png`, {
+          body: await page.screenshot(),
+          contentType: 'image/png',
+        });
+
+        // 5. input font-size >= 16px (iOS zoom-on-focus gate) -- fresh browser shows the form
+        const ctx2 = await engine.newContext({
+          ...devices[deviceName],
+          viewport: { width, height: 780 },
+        });
+        const p2 = await ctx2.newPage();
+        await p2.goto(WL_PATH);
+        const emailInput = p2.locator('#wl-email');
+        await expect(emailInput).toBeVisible();
+        const fontSize = await emailInput.evaluate(
+          (el) => parseFloat(getComputedStyle(el).fontSize),
+        );
+        expect(fontSize, 'email input font-size >= 16px to stop iOS zoom').toBeGreaterThanOrEqual(16);
+
+        await test.info().attach(`form-${engineName}-${width}.png`, {
+          body: await p2.screenshot(),
+          contentType: 'image/png',
+        });
+
+        await ctx2.close();
+        await ctx.close();
+        await engine.close();
+      });
+    }
+  }
+});
