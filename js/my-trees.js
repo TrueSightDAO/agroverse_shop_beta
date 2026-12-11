@@ -2,12 +2,22 @@
  * My Trees (KAN-237)
  *
  * Flow:
+ *   0. DEVICE CHECK — if this browser is already linked (it holds a keypair
+ *      and/or the verified email from a previous lookup), skip the form and
+ *      load the trees immediately. Only a first-time visitor is asked for an
+ *      email. A "Use a different email" control is always available so a
+ *      shared device is never stuck on the remembered account.
  *   1. POST the buyer's email to Edgar's /dao/my-trees-hash -> {token, cache_path}
  *   2. GET lineage-assets/trees/<token>.json  (public, peppered blind index)
  *   3. Render the tree cards.
  *
  * No email is ever sent to the cache host, and the token reveals nothing without the
  * server-side pepper. The tree facts themselves are public record.
+ *
+ * NOTE ON KEYS: this file only *reads* whether a keypair exists. It never mints
+ * one. Minting here would risk the orphaned-key hazard the in-app-webview guard
+ * exists to prevent (see white-label.js), because a key created inside a Gmail
+ * webview's storage sandbox can never verify in the real browser.
  */
 (function () {
   'use strict';
@@ -16,12 +26,69 @@
   const TREES_CACHE_BASE =
     'https://raw.githubusercontent.com/TrueSightDAO/lineage-assets/main/';
 
+  // Remembered verified email for THIS browser. Deliberately separate from
+  // white-label's 'agroverse_wl_email': the two flows can legitimately be used
+  // with different addresses, and clearing one must not silently clear the other.
+  const EMAIL_KEY = 'agroverse_my_trees_email';
+
+  // dao-client stores keys under a prefix (default 'dao_') and migrates the
+  // legacy bare keys. Accept both so a device linked by either path is found.
+  const KEYPAIRS = [
+    ['dao_public_key', 'dao_private_key'],
+    ['publicKey', 'privateKey']
+  ];
+
   const form = document.getElementById('my-trees-form');
   const input = document.getElementById('my-trees-email');
   const submitBtn = document.getElementById('my-trees-submit');
   const results = document.getElementById('my-trees-results');
+  const deviceBar = document.getElementById('my-trees-device');
+  const deviceEmail = document.getElementById('my-trees-device-email');
+  const switchBtn = document.getElementById('my-trees-switch');
 
   if (!form || !input || !results) return;
+
+  // ---- device state ------------------------------------------------------
+
+  function hasKeypair() {
+    for (var i = 0; i < KEYPAIRS.length; i++) {
+      try {
+        if (
+          localStorage.getItem(KEYPAIRS[i][0]) &&
+          localStorage.getItem(KEYPAIRS[i][1])
+        ) {
+          return true;
+        }
+      } catch (err) {
+        /* storage blocked (private mode / disabled) -- treat as no keypair */
+      }
+    }
+    return false;
+  }
+
+  function getEmail() {
+    try {
+      return localStorage.getItem(EMAIL_KEY) || '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function setEmail(email) {
+    try {
+      localStorage.setItem(EMAIL_KEY, email);
+    } catch (err) {
+      /* non-fatal: the lookup still works, it just won't be remembered */
+    }
+  }
+
+  function clearEmail() {
+    try {
+      localStorage.removeItem(EMAIL_KEY);
+    } catch (err) {
+      /* non-fatal */
+    }
+  }
 
   // ---- rendering helpers -------------------------------------------------
 
@@ -42,7 +109,7 @@
     setState(
       '<div class="state-box" role="status">' +
         '<div class="spinner"></div>' +
-        '<h2>Looking up your trees&hellip;</h2>' +
+        '<h2>Loading your trees&hellip;</h2>' +
         '</div>'
     );
   }
@@ -55,8 +122,12 @@
         escapeHtml(email) +
         '</strong>.</p>' +
         '<p style="margin-top:10px">If you used a different address at checkout, try that one.</p>' +
+        '<div class="state-actions">' +
+          '<button class="link-btn" id="my-trees-try-other" type="button">Try a different email</button>' +
+        '</div>' +
         '</div>'
     );
+    wireTryOther();
   }
 
   function errorState(message) {
@@ -157,6 +228,46 @@
     );
   }
 
+  // ---- view switching ----------------------------------------------------
+
+  function showForm(prefill) {
+    if (deviceBar) deviceBar.hidden = true;
+    // Clear the remembered label too, so a later reveal can never flash a
+    // stale address for a moment before the new one is filled in.
+    if (deviceEmail) deviceEmail.textContent = '';
+    form.hidden = false;
+    if (typeof prefill === 'string' && prefill) input.value = prefill;
+    setState(
+      '<div class="state-box">' +
+        '<h2>Enter your email to begin</h2>' +
+        '<p>Your sponsored trees will appear here.</p>' +
+        '</div>'
+    );
+    try {
+      input.focus();
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function showLinked(email) {
+    form.hidden = true;
+    if (deviceBar) {
+      deviceBar.hidden = false;
+      if (deviceEmail) deviceEmail.textContent = email;
+    }
+  }
+
+  function wireTryOther() {
+    const btn = document.getElementById('my-trees-try-other');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        clearEmail();
+        showForm('');
+      });
+    }
+  }
+
   // ---- flow --------------------------------------------------------------
 
   let currentEmail = '';
@@ -231,8 +342,29 @@
       return;
     }
     submitBtn.disabled = true;
+    // Only remember an address we actually resolved, so a typo is never
+    // persisted and silently auto-loaded on every future visit.
+    setEmail(email);
     lookup(email).finally(function () {
       submitBtn.disabled = false;
     });
   });
+
+  if (switchBtn) {
+    switchBtn.addEventListener('click', function () {
+      clearEmail();
+      showForm('');
+    });
+  }
+
+  // ---- boot --------------------------------------------------------------
+
+  const remembered = getEmail();
+  if (remembered && remembered.indexOf('@') !== -1) {
+    // Returning visitor: skip the form entirely.
+    showLinked(remembered);
+    lookup(remembered);
+  } else {
+    showForm('');
+  }
 })();

@@ -121,6 +121,51 @@ body {
   color: var(--color-text-light);
 }
 
+/* ---- linked-device bar ---- */
+.device-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--color-bg-light);
+  border: 1px solid #e4e0d8;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 24px;
+  font-size: 0.9rem;
+  color: var(--color-secondary);
+}
+
+.device-bar strong { color: var(--color-primary); }
+
+/* A class-level display rule beats the [hidden] UA style, which would leave the
+   bar on screen after "Use a different email". Restore the attribute's meaning. */
+.device-bar[hidden],
+.lookup-form[hidden] {
+  display: none;
+}
+
+/* Text-style control: keeps the 44px tap target without looking like a
+   second primary button competing with the grid below it. */
+.link-btn {
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 700;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 8px;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-btn:hover { color: var(--color-primary); }
+
+.state-actions { margin-top: 16px; }
+
 /* ---- states ---- */
 .state-box {
   border-radius: 10px;
@@ -272,7 +317,8 @@ body {
     <p>The cacao trees you have sponsored. Each one is traced back to the farm and the family that grows it.</p>
   </div>
 
-  <form class="lookup-form" id="my-trees-form" novalidate>
+  <!-- Shown only when this browser is NOT already linked. -->
+  <form class="lookup-form" id="my-trees-form" novalidate hidden>
     <label for="my-trees-email">Email address used at checkout</label>
     <div class="lookup-row">
       <input
@@ -289,10 +335,18 @@ body {
     <p class="form-hint">Use the exact email you gave at checkout. We never show your address to anyone.</p>
   </form>
 
+  <!-- Shown when this browser is already linked to an email. -->
+  <div class="device-bar" id="my-trees-device" hidden>
+    <span class="device-bar-text">
+      Showing trees for <strong id="my-trees-device-email"></strong>
+    </span>
+    <button class="link-btn" id="my-trees-switch" type="button">Use a different email</button>
+  </div>
+
   <div aria-live="polite" id="my-trees-results">
-    <div class="state-box">
-      <h2>Enter your email to begin</h2>
-      <p>Your sponsored trees will appear here.</p>
+    <div class="state-box" role="status">
+      <div class="spinner"></div>
+      <h2>Loading your trees&hellip;</h2>
     </div>
   </div>
 </main>
