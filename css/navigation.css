@@ -91,6 +91,15 @@ nav {
     color: var(--color-secondary, #4d4d4d);
 }
 
+/* KAN-232: product-card image links. The anchor is display:inline wrapping a
+   display:block <img>, so the anchor's own box collapsed to a ~22px line box
+   while the 313px image overflowed it. The image was still clickable (it is a
+   descendant), but the measured hit area was 22px. display:block makes the
+   anchor's box match the image -- no visual change. */
+.product-card > a {
+    display: block;
+}
+
 /* Mobile Hamburger Menu Toggle */
 .mobile-menu-toggle {
     display: none;
