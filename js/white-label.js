@@ -90,6 +90,44 @@
 
   // ─── EMAIL HELPERS ─────────────────────────────────────────────────
 
+  // ─── SHARED BROWSER IDENTITY ────────────────────────────────────
+  //
+  // "Verify this browser" (see GLOSSARY.md) binds a KEYPAIR to a browser, but
+  // each page caches the address under its own localStorage key. The keypair
+  // already reconciles itself across pages -- saveKeyPair() dual-writes both
+  // naming schemes and loadKeyPair() migrates either direction -- so the only
+  // thing that did NOT cross a page boundary was the cached email. Without
+  // this, a browser verified on /my-trees/ still saw the sign-in form here,
+  // because initAuth() needs BOTH a key and an email to know it has registered
+  // before, and Edgar would have answered ACTIVE for the key it already held.
+  //
+  // The email is a UI hint only. Whether the visitor is verified is always
+  // decided by Edgar against the keypair; this never substitutes for that.
+  var SHARED_EMAIL_KEYS = ['agroverse_my_trees_email'];
+
+  // Adopt an address another page already stored for this same browser.
+  function adoptSharedBrowserIdentity() {
+    if (getEmail()) return;
+    for (var i = 0; i < SHARED_EMAIL_KEYS.length; i++) {
+      var shared = localStorage.getItem(SHARED_EMAIL_KEYS[i]);
+      if (shared) {
+        setEmail(shared);
+        return;
+      }
+    }
+  }
+
+  // Give other pages the address this keypair just proved it owns.
+  function publishSharedBrowserIdentity() {
+    var email = getEmail();
+    if (!email) return;
+    for (var i = 0; i < SHARED_EMAIL_KEYS.length; i++) {
+      if (localStorage.getItem(SHARED_EMAIL_KEYS[i]) !== email) {
+        localStorage.setItem(SHARED_EMAIL_KEYS[i], email);
+      }
+    }
+  }
+
   function getEmail() {
     return localStorage.getItem('agroverse_wl_email') || '';
   }
@@ -217,6 +255,7 @@
       return;
     }
     await ensureKeypair();
+    adoptSharedBrowserIdentity();
     if (client.publicKey && getEmail()) {
       // This browser holds a key AND an email was stored, so it has registered
       // before. Polling is the only safe way to learn whether the emailed link
@@ -385,6 +424,7 @@
       stopStatusPolling();
       setCheckBusy(false);
       hide('wl-verify-error');
+      publishSharedBrowserIdentity();
       showGallery();
       return 'ACTIVE';
     }
