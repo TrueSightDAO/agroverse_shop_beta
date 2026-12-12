@@ -317,7 +317,7 @@ body {
     <p>The cacao trees you have sponsored. Each one is traced back to the farm and the family that grows it.</p>
   </div>
 
-  <!-- Shown only when this browser is NOT already linked. -->
+  <!-- Shown only when this browser has not yet been verified. -->
   <form class="lookup-form" id="my-trees-form" novalidate hidden>
     <label for="my-trees-email">Email address used at checkout</label>
     <div class="lookup-row">
@@ -330,9 +330,9 @@ body {
         type="email"
         required
       />
-      <button id="my-trees-submit" type="submit">View my trees</button>
+      <button id="my-trees-submit" type="submit">Verify this browser</button>
     </div>
-    <p class="form-hint">Use the exact email you gave at checkout. We never show your address to anyone.</p>
+    <p class="form-hint">We email you a link to confirm this is your browser. Use the exact address you gave at checkout &mdash; if you used a different one, verify that one instead.</p>
   </form>
 
   <!-- Shown when this browser is already linked to an email. -->
@@ -352,6 +352,7 @@ body {
 </main>
 
 <script src="../js/config.js"></script>
+<script src="https://unpkg.com/@truesight_dao/dao-client@1.1.0-rc.4/dist/dao-client.min.js"></script>
 <script src="../js/my-trees.js"></script>
 </body>
 </html>
