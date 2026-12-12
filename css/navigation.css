@@ -57,6 +57,36 @@ nav {
     transition: color 0.3s;
 }
 
+/* ---- KAN-232 mobile gate: 44px tap targets --------------------------------
+   These live in navigation.css, NOT catalog-snippet-cards.css, because
+   index.html links this sheet (line 33) and does NOT link the catalog one --
+   a rule over there is dead weight on the shop homepage. The homepage's
+   add-to-cart buttons also carry an INLINE style that sets padding/width but
+   never min-height, so a stylesheet min-height wins without !important.
+   Measured before: button 278x39.0, nav links 22px tall. */
+
+.add-to-cart-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+@media (max-width: 768px) {
+    /* Mobile menu links measured 22px tall (no padding at all on .nav-links a).
+       Use min-height + flex centring so the glyphs keep their size and only the
+       target grows. */
+    .nav-links.mobile-menu a,
+    .nav-links.mobile-menu li {
+        min-height: 44px;
+    }
+
+    .nav-links.mobile-menu a {
+        display: flex;
+        align-items: center;
+    }
+}
+
 .nav-links a:hover {
     color: var(--color-secondary, #4d4d4d);
 }
