@@ -30,6 +30,18 @@ nav {
     width: auto;
 }
 
+/* KAN-232 mobile gate: the .logo anchor measured 28.19x47.59 and 43.0x68.59 on
+   iPhone 13 — TALL enough, but NARROWER than 44px. Because the anchor's width is
+   driven by the image's intrinsic size, the tap target shrinks with the artwork.
+   Give the anchor its own box so the hit area is device-sized, not image-sized. */
+.logo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+
 .nav-links {
     display: flex;
     gap: 2rem;
