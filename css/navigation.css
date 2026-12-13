@@ -84,6 +84,14 @@ nav {
     .nav-links.mobile-menu a {
         display: flex;
         align-items: center;
+        /* KAN-232: min-height alone left short labels too narrow ("Blog" measured
+           35x44). These are full-width vertical menu rows, so fill the row. */
+        width: 100%;
+        min-width: 44px;
+    }
+
+    .nav-links.mobile-menu li {
+        width: 100%;
     }
 }
 
@@ -96,6 +104,15 @@ nav {
    while the 313px image overflowed it. The image was still clickable (it is a
    descendant), but the measured hit area was 22px. display:block makes the
    anchor's box match the image -- no visual change. */
+/* KAN-232: a link that is the ONLY child of its paragraph is a standalone CTA,
+   not inline prose ("View all shipments" measured 137x19). Genuine inline links
+   keep their exemption -- this selector deliberately cannot match them. */
+p > a:only-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+}
+
 .product-card > a {
     display: block;
 }
