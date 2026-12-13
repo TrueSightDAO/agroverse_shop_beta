@@ -992,6 +992,9 @@
             display: inline-flex;
             align-items: center;
             min-height: 44px;
+            /* KAN-232: min-height alone left SHORT labels too narrow -- "Blog"
+               measured 35x44. The gate is >=44 in BOTH axes. */
+            min-width: 44px;
         }
         
         .footer-links a:hover {
