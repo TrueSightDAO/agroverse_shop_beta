@@ -501,6 +501,32 @@
             text-wrap: balance;
         }
         
+        .stat-map-link {
+            display: inline-block;
+            margin-top: 1rem;
+            padding: 0.6rem 1.2rem;
+            border: 2px solid #fff;
+            border-radius: 999px;
+            color: #fff;
+            font-weight: 700;
+            text-decoration: none;
+            transition: background-color 0.2s, color 0.2s;
+        }
+        .stat-map-link:hover, .stat-map-link:focus {
+            background-color: #fff;
+            color: var(--color-primary);
+        }
+        .past-harvests-toggle {
+            display: block;
+            margin: 0 auto;
+            padding: 0.8rem 1.6rem;
+            background: transparent;
+            border: 2px solid var(--color-primary, #3b3333);
+            border-radius: 999px;
+            color: var(--color-primary, #3b3333);
+            font: 700 15px var(--font-body, inherit);
+            cursor: pointer;
+        }
         .stat-description {
             font-size: 16px;
             line-height: 1.55;
@@ -1213,99 +1239,6 @@
 <a class="hero-cta-secondary" href="#mission">Our mission</a>
 </div>
 </div>
-<!-- Mission Section -->
-<section class="mission-section" id="mission">
-<h2>Our Mission</h2>
-<h3>25,000 hectares of Brazilian forest regeneration</h3>
-<div class="stats-grid">
-<div class="stat-card">
-<img alt="Brazilian rainforest grove — Agroverse grower network" src="assets/images/brazilian-rainforest.svg"/>
-<div class="stat-number">186+</div>
-<div class="stat-label">Grower network</div>
-<div class="stat-description">Co-ops and named farms across Brazil—harvest to your door.</div>
-</div>
-<div class="stat-card">
-<img alt="Cacao agroforestry and reforestation" src="assets/images/hero/cacao-circles-alt.jpg"/>
-<div class="stat-number" data-default="134" id="trees-planted">134</div>
-<div class="stat-label">Trees planted</div>
-<div class="stat-description">Sales replant canopy in Brazilian shade-grown agroforestry.</div>
-</div>
-<div class="stat-card">
-<img alt="Land restored through regenerative cacao" src="assets/images/cacao_circles.webp"/>
-<div class="stat-number" data-default="0.134" id="hectares-restored">0.134</div>
-<div class="stat-label">Hectares restored</div>
-<div class="stat-description">Restored area across Brazil rises with what you buy.</div>
-</div>
-</div>
-<div class="mission-text">
-<p>Fine-flavor cacao from <strong>Brazil</strong>—<strong>Pará’s Amazon</strong> and <strong>Bahia’s Atlantic Forest</strong>—for drinking chocolate and craft, sourced with <strong>Coopercabruca</strong>, <strong>CEPOTX</strong>, and the farms on our packs. Shopping deepens what you see above and pushes us toward <strong>25,000 hectares</strong> of regeneration.</p>
-</div>
-<div style="display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap; margin-top: 2rem;">
-<a class="cta-button" href="category/retail-packs/index.html">Shop Retail Packs</a>
-<a class="cta-button secondary" href="category/wholesale-bulk/index.html">Shop Wholesale</a>
-<a class="cta-button secondary" href="white-label/index.html">Corporate Gifting</a>
-</div>
-</section>
-<!-- Journeys Teaser Section -->
-<section class="journeys-teaser" id="journeys">
-<div class="journeys-header">
-<div class="journeys-eyebrow">Cacao Journeys</div>
-<h2>Walk the paths where our cacao travels</h2>
-<p>Every Agroverse product carries a story. Follow the routes that connect partner retail and tasting stops on the U.S. West Coast to regenerative farms in Brazil.</p>
-</div>
-<div class="journeys-grid">
-<article class="journey-card" data-journey="pacific">
-<div class="journeys-eyebrow">Community Route</div>
-<div class="journey-card-content">
-<h3>Pacific West Coast Journey</h3>
-<p>From Washington's borderlands near Canada to the California desert near Mexico, this route follows a path reminiscent of the Pacific Crest Trail, linking partner venues for tastings, retail, and regenerative commerce.</p>
-<div class="journey-meta">
-<span>🌊 21 partner stops</span>
-<span>📍 Canada Border → Mexico Border</span>
-</div>
-<a href="cacao-journeys/pacific-west-coast-path/index.html">See the journey</a>
-</div>
-</article>
-<article class="journey-card" data-journey="brazilian">
-<div class="journeys-eyebrow">Farm Route</div>
-<div class="journey-card-content">
-<h3>Brazilian Journey</h3>
-<p>Visit the regenerative cacao farms that anchor Agroverse in Brazil—from Founderhaus in Florianópolis through Bahia and into Pará’s award-winning cooperatives.</p>
-<div class="journey-meta">
-<span>🌱 6 farms + partners</span>
-<span>📍 Florianópolis → Pará</span>
-</div>
-<a href="cacao-journeys/brazilian-path/index.html">Meet the farmers</a>
-</div>
-</article>
-</div>
-<div class="journeys-cta">
-<a href="cacao-journeys/index.html">Explore all journeys →</a>
-</div>
-</section>
-<!-- Featured Cacao Section -->
-<section class="featured-section">
-<h2>Spotlight on Our Featured Ceremonial Cacao</h2>
-<div class="featured-subtitle">FROM OSCAR'S FARM, BAHIA, BRAZIL • 2024 HARVEST</div>
-<div class="divider"></div>
-<div class="featured-content">
-<div class="featured-text">
-<p>Experience the soulful essence of ceremonial cacao sourced directly from Brazil's finest farms, currently featuring Oscar's Farm in Bahia—the kind of fine-flavor cacao that shapes memorable drinking chocolate and exceptional dark chocolate. This 200g bag, harvested in 2024, bursts with rich, authentic flavors that honor centuries of tradition—perfect for meditation, a mindful drink at home, or your own ceremonial cup.</p>
-<p>Feel the warmth of Bahia's sunlit fields and the care of farmers who transform vibrant cacao pods into a sacred experience. With every bag, scan the QR code to trace its journey—from harvest to your cup—revealing shipment details, FDA approval, and an exclusive video of the farm in action. Ready to connect with cacao's origins—the raw material of real chocolate? Explore our farms and savor the difference today!</p>
-<a class="explore-button" href="https://www.agroverse.shop/product-page/oscar-s-bahia-ceremonial-cacao">Explore Our Cacao</a>
-</div>
-<div>
-<img alt="Oscar's Farm Cacao" class="featured-image" src="assets/images/oscar_1.jpeg"/>
-</div>
-</div>
-</section>
-<!-- Quote Section -->
-<section class="quote-section">
-<div class="quote-content">
-<div class="quote-text">"Let food be thy medicine and medicine be thy food."</div>
-<div class="quote-author">- Hippocrates -</div>
-</div>
-</section>
 <!-- Products Section -->
 <section class="products-section" id="products">
 <h2>Savor the Regeneration</h2>
@@ -1543,6 +1476,47 @@
 <a class="shop-button shop-button--outline" href="white-label/index.html">Custom White-Label Bars</a>
 </div>
 </section>
+<!-- Mission Section -->
+<section class="mission-section" id="mission">
+<h2>Our Mission</h2>
+<h3>25,000 hectares of Brazilian forest regeneration</h3>
+<div class="stats-grid">
+<div class="stat-card">
+<img alt="Brazilian rainforest grove — Agroverse grower network" src="assets/images/brazilian-rainforest.svg"/>
+<div class="stat-number">186+</div>
+<div class="stat-label">Grower network</div>
+<div class="stat-description">Co-ops and named farms across Brazil—harvest to your door.</div>
+</div>
+<div class="stat-card">
+<img alt="Cacao agroforestry and reforestation" src="assets/images/hero/cacao-circles-alt.jpg"/>
+<div class="stat-number" data-default="134" id="trees-planted">134</div>
+<div class="stat-label">Trees planted</div>
+<div class="stat-description">Sales replant canopy in Brazilian shade-grown agroforestry.</div>
+<a class="stat-map-link" href="/map/">&#127795; See every tree on the map &rarr;</a>
+</div>
+<div class="stat-card">
+<img alt="Land restored through regenerative cacao" src="assets/images/cacao_circles.webp"/>
+<div class="stat-number" data-default="0.134" id="hectares-restored">0.134</div>
+<div class="stat-label">Hectares restored</div>
+<div class="stat-description">Restored area across Brazil rises with what you buy.</div>
+</div>
+</div>
+<div class="mission-text">
+<p>Fine-flavor cacao from <strong>Brazil</strong>—<strong>Pará’s Amazon</strong> and <strong>Bahia’s Atlantic Forest</strong>—for drinking chocolate and craft, sourced with <strong>Coopercabruca</strong>, <strong>CEPOTX</strong>, and the farms on our packs. Shopping deepens what you see above and pushes us toward <strong>25,000 hectares</strong> of regeneration.</p>
+</div>
+<div style="display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap; margin-top: 2rem;">
+<a class="cta-button" href="category/retail-packs/index.html">Shop Retail Packs</a>
+<a class="cta-button secondary" href="category/wholesale-bulk/index.html">Shop Wholesale</a>
+<a class="cta-button secondary" href="white-label/index.html">Corporate Gifting</a>
+</div>
+</section>
+<!-- Quote Section -->
+<section class="quote-section">
+<div class="quote-content">
+<div class="quote-text">"Let food be thy medicine and medicine be thy food."</div>
+<div class="quote-author">- Hippocrates -</div>
+</div>
+</section>
 <!-- Farmers Section -->
 <section class="farmers-section" id="farmers">
 <div class="farmers-content">
@@ -1550,7 +1524,6 @@
 <p class="farmers-intro" style="font-size: 18px;">
                 Direct relationships with family farms in Pará &amp; Bahia, Brazil. Every bag tells a story of regenerative farming, multi-generational wisdom, and sustainable practices.
             </p>
-<p style="text-align:center;margin:0 0 1.5rem;"><a href="/map/" style="font-weight:700;color:#2e7d32;">&#127795; See our farms and every tree planted on the map &rarr;</a></p>
 <div class="farmers-grid">
 <a class="farmer-card" href="farms/oscar-bahia/index.html">
 <div class="farmer-image-container">
@@ -1655,6 +1628,43 @@
 </div>
 </div>
 </section>
+<!-- Journeys Teaser Section -->
+<section class="journeys-teaser" id="journeys">
+<div class="journeys-header">
+<div class="journeys-eyebrow">Cacao Journeys</div>
+<h2>Walk the paths where our cacao travels</h2>
+<p>Every Agroverse product carries a story. Follow the routes that connect partner retail and tasting stops on the U.S. West Coast to regenerative farms in Brazil.</p>
+</div>
+<div class="journeys-grid">
+<article class="journey-card" data-journey="pacific">
+<div class="journeys-eyebrow">Community Route</div>
+<div class="journey-card-content">
+<h3>Pacific West Coast Journey</h3>
+<p>From Washington's borderlands near Canada to the California desert near Mexico, this route follows a path reminiscent of the Pacific Crest Trail, linking partner venues for tastings, retail, and regenerative commerce.</p>
+<div class="journey-meta">
+<span>🌊 21 partner stops</span>
+<span>📍 Canada Border → Mexico Border</span>
+</div>
+<a href="cacao-journeys/pacific-west-coast-path/index.html">See the journey</a>
+</div>
+</article>
+<article class="journey-card" data-journey="brazilian">
+<div class="journeys-eyebrow">Farm Route</div>
+<div class="journey-card-content">
+<h3>Brazilian Journey</h3>
+<p>Visit the regenerative cacao farms that anchor Agroverse in Brazil—from Founderhaus in Florianópolis through Bahia and into Pará’s award-winning cooperatives.</p>
+<div class="journey-meta">
+<span>🌱 6 farms + partners</span>
+<span>📍 Florianópolis → Pará</span>
+</div>
+<a href="cacao-journeys/brazilian-path/index.html">Meet the farmers</a>
+</div>
+</article>
+</div>
+<div class="journeys-cta">
+<a href="cacao-journeys/index.html">Explore all journeys →</a>
+</div>
+</section>
 <!-- Shipments Section -->
 <section class="shipments-section" id="shipments" style="padding: 5rem 2rem; background-color: var(--color-bg-light);">
 <div style="max-width: 1200px; margin: 0 auto; text-align: center;">
@@ -1748,6 +1758,8 @@
 </p>
 </div>
 </section>
+<!-- Past Harvests slot: js/harvest-demotion.js moves sold-out lots here, collapsed -->
+<div id="past-harvests-slot"></div>
 <div id="site-footer"></div>
 <script>
         // Web service URL for sold bags count (1 bag = 1 tree planted, 1000 trees = 1 hectare restored)

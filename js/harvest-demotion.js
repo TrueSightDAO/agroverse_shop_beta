@@ -28,6 +28,7 @@
   var SNAPSHOT_URL =
     'https://raw.githubusercontent.com/TrueSightDAO/agroverse-inventory/main/store-inventory.json';
   var SECTION_ID = 'past-harvests';
+  var SLOT_ID = 'past-harvests-slot';
   var RUN_DELAY_MS = 400; // let inventory-display finish its own pass first
 
   /** Resolve a product card's SKU using the same rules as inventory-display.js. */
@@ -73,8 +74,40 @@
     gallery.className = 'product-gallery';
     section.appendChild(gallery);
 
-    productsSection.parentNode.insertBefore(section, productsSection.nextSibling);
+    // A page can reserve a spot for the section (the landing page puts it at
+    // the very bottom, collapsed). Without a slot, fall back to directly after
+    // the main products section.
+    var slot = document.getElementById(SLOT_ID);
+    if (slot) {
+      slot.parentNode.insertBefore(section, slot);
+      section.classList.add('is-collapsible');
+      // Inline display, not the `hidden` attribute: .product-gallery sets
+      // display:grid, which overrides [hidden].
+      gallery.style.display = 'none';
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'past-harvests-toggle';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', function () {
+        var opening = gallery.style.display === 'none';
+        gallery.style.display = opening ? '' : 'none';
+        toggle.setAttribute('aria-expanded', String(opening));
+        updateToggleLabel(section);
+      });
+      section.insertBefore(toggle, gallery);
+    } else {
+      productsSection.parentNode.insertBefore(section, productsSection.nextSibling);
+    }
     return section;
+  }
+
+  /** Keep the collapse toggle's label in step with the card count. */
+  function updateToggleLabel(section) {
+    var toggle = section.querySelector('.past-harvests-toggle');
+    var gallery = section.querySelector('.product-gallery');
+    if (!toggle || !gallery) return;
+    var n = gallery.querySelectorAll('.product-card').length;
+    toggle.textContent = (gallery.style.display === 'none' ? 'Show' : 'Hide') + ' sold-out lots (' + n + ')';
   }
 
   /** Visually de-emphasise a sold-out card and disable its CTA. */
@@ -148,6 +181,7 @@
       styleSoldOutCard(card);
       gallery.appendChild(card);
     });
+    updateToggleLabel(section);
   }
 
   function run() {
