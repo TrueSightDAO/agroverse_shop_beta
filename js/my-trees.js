@@ -383,7 +383,8 @@
     return '<li><strong>' + escapeHtml(label) + ':</strong> ' + escapeHtml(value) + '</li>';
   }
 
-  function treeCard(tree) {
+  function treeCard(tree, opts) {
+    var readOnly = !!(opts && opts.readOnly);
     var qrId = tree.qr_id || '';
     var farm = tree.farm || '';
     var location = [tree.state, tree.country].filter(Boolean).join(', ');
@@ -427,7 +428,7 @@
             factRow('Minted', tree.minted_at) +
           '</ul>' +
           guardian +
-          guardianEditor(qrId, tree.guardian_name || '') +
+          (readOnly ? '' : guardianEditor(qrId, tree.guardian_name || '')) +
           (actions.length ? '<div class="tree-actions">' + actions.join('') + '</div>' : '') +
         '</div>' +
       '</article>'
@@ -487,14 +488,73 @@
     );
   }
 
-  function renderTrees(payload, email) {
+  // ---- trees you are guardian of (KAN-299) ---------------------------------
+  //
+  // Edgar matches the verified address against Tree Guardian Email (col AJ)
+  // server-side and returns only QR ids; the guardian email itself is never
+  // published (KAN-251). Each card is built from the public qrs/<id>.json
+  // manifest, projected onto the same fields the owner cache uses. These cards
+  // are read-only: naming a tree stays with its owner.
+
+  function guardianTreeFromManifest(m) {
+    var lineage = (m && m.lineage) || {};
+    return {
+      qr_id: m.qr_id || '',
+      status: m.status || '',
+      minted_at: m.minted_at || '',
+      scan_target: m.scan_target || '',
+      planted_at: lineage.planted_at || '',
+      seedling_photo_url: lineage.seedling_photo_url || '',
+      planting_video_url: lineage.planting_video_url || '',
+      certificate_url: lineage.certificate_url || '',
+      guardian_name: m.tree_guardian_name || '',
+      farm: lineage.farm || '',
+      state: lineage.state || '',
+      country: lineage.country || ''
+    };
+  }
+
+  async function fetchGuardianTrees(qrIds) {
+    var ids = (qrIds || []).filter(function (id) {
+      return /^[A-Za-z0-9_\-]+$/.test(id);
+    });
+    var results = await Promise.all(ids.map(function (id) {
+      return fetch(TREES_CACHE_BASE + 'qrs/' + encodeURIComponent(id) + '.json', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (m) { return m ? guardianTreeFromManifest(m) : null; })
+        .catch(function () { return null; });
+    }));
+    return results.filter(Boolean);
+  }
+
+  function guardianSection(guardianTrees) {
+    if (!guardianTrees.length) return '';
+    var n = guardianTrees.length;
+    return (
+      '<section class="guardian-section">' +
+        '<h2 class="guardian-heading">Trees you\u2019re guardian of \ud83c\udf33</h2>' +
+        '<p class="guardian-intro">' +
+          (n === 1 ? 'This tree was' : 'These ' + n + ' trees were') +
+          ' named for you by the person who sponsored ' + (n === 1 ? 'it' : 'them') + '.</p>' +
+        '<div class="trees-grid">' +
+          guardianTrees.map(function (t) { return treeCard(t, { readOnly: true }); }).join('') +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderTrees(payload, email, guardianTrees) {
     var trees = Array.isArray(payload && payload.trees) ? payload.trees : [];
     var pending = Array.isArray(payload && payload.pending) ? payload.pending : [];
+    var owned = {};
+    trees.forEach(function (t) { owned[t.qr_id] = true; });
+    // A tree you sponsored AND are guardian of already shows above, editable.
+    var guarded = (guardianTrees || []).filter(function (t) { return !owned[t.qr_id]; });
 
     // Only genuinely empty when there is nothing in EITHER list. A buyer whose
     // purchases are all awaiting a tree has real holdings -- showing "No trees
     // linked to this email yet" to them is the bug this section exists to fix.
-    if (!trees.length && !pending.length) {
+    if (!trees.length && !pending.length && !guarded.length) {
       emptyState(email);
       return;
     }
@@ -510,6 +570,9 @@
     }
     if (pending.length) {
       parts.push(pendingSection(pending));
+    }
+    if (guarded.length) {
+      parts.push(guardianSection(guarded));
     }
 
     setState(parts.join(''));
@@ -687,7 +750,13 @@
       if (res.status === 503) return { ok: false, status: 503 };
       var body = await res.json().catch(function () { return {}; });
       if (!res.ok) return { ok: false, status: res.status, error: body && body.error };
-      return { ok: true, token: body.token, cachePath: body.cache_path };
+      return {
+        ok: true,
+        token: body.token,
+        cachePath: body.cache_path,
+        // Absent on an Edgar that predates KAN-299 -- treated as none.
+        guardianQrs: Array.isArray(body.guardian_qrs) ? body.guardian_qrs : []
+      };
     } catch (err) {
       return { ok: false, error: 'network' };
     }
@@ -711,7 +780,7 @@
     loadingState();
 
     // 1. email -> blind-index token (Edgar)
-    var token, cachePath;
+    var token, cachePath, guardianQrs = [];
     try {
       // SIGNED, not a bare {"email"}: Edgar reads the address out of the
       // signed payload and ignores the claim, so a stranger cannot ask for
@@ -727,6 +796,7 @@
       }
       token = hashRes.token;
       cachePath = hashRes.cachePath;
+      guardianQrs = hashRes.guardianQrs || [];
       if (!token) {
         errorState('The lookup returned an unexpected response.');
         return;
@@ -739,17 +809,19 @@
     // 2. token -> public tree cache file
     var url = TREES_CACHE_BASE + (cachePath || 'trees/' + token + '.json');
     try {
+      var guardianPromise = fetchGuardianTrees(guardianQrs);
       var res2 = await fetch(url, { cache: 'no-store' });
-      if (res2.status === 404) {
-        emptyState(email);
-        return;
+      var payload = null;
+      // 404 = this address sponsored nothing. That is no longer "empty" on its
+      // own: the same person may still be guardian of trees others sponsored.
+      if (res2.status !== 404) {
+        if (!res2.ok) {
+          errorState('We could not load your trees (error ' + res2.status + ').');
+          return;
+        }
+        payload = await res2.json();
       }
-      if (!res2.ok) {
-        errorState('We could not load your trees (error ' + res2.status + ').');
-        return;
-      }
-      var payload = await res2.json();
-      renderTrees(payload, email);
+      renderTrees(payload, email, await guardianPromise);
     } catch (err) {
       errorState('Could not load your tree records. Please try again.');
     }
