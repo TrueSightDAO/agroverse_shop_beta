@@ -405,8 +405,8 @@
     }
     if (tree.certificate_url) {
       actions.push(
-        '<a class="secondary" href="' + escapeHtml(tree.certificate_url) +
-        '" rel="noopener" target="_blank">Certificate</a>'
+        '<a class="secondary tree-cert-link" href="' + escapeHtml(tree.certificate_url) +
+        '" rel="noopener" target="_blank">\u2b07\ufe0f Certificate (PDF)</a>'
       );
     }
     if (tree.planting_video_url) {
@@ -417,7 +417,7 @@
     }
 
     return (
-      '<article class="tree-card">' + photo +
+      '<article class="tree-card" data-qr-id="' + escapeHtml(qrId) + '">' + photo +
         '<div class="tree-card-body">' +
           '<h3>' + escapeHtml(farm || 'Tree ' + qrId) + '</h3>' +
           (location ? '<div class="tree-location">' + escapeHtml(location) + '</div>' : '') +
@@ -429,10 +429,44 @@
           '</ul>' +
           guardian +
           (readOnly ? '' : guardianEditor(qrId, tree.guardian_name || '')) +
-          (actions.length ? '<div class="tree-actions">' + actions.join('') + '</div>' : '') +
+          '<div class="tree-actions">' + actions.join('') + '</div>' +
         '</div>' +
       '</article>'
     );
+  }
+
+  // ---- certificate download ------------------------------------------------
+  //
+  // Certificates are published as lineage-assets/certs/<qr_id>__cert.pdf and
+  // the tree data carries no pointer to them (publishing IS the reference --
+  // SUNMINT_CERTIFICATE_ISSUE_SOP section 2). Probe each card the same way the
+  // truesight.me/qr provenance page does, and add the link only when the file
+  // exists, so a tree without a certificate never shows a dead link.
+
+  var CERT_BASE = TREES_CACHE_BASE + 'certs/';
+
+  function attachCertificateLinks() {
+    var cards = document.querySelectorAll('.tree-card[data-qr-id]');
+    Array.prototype.forEach.call(cards, function (card) {
+      var qrId = card.getAttribute('data-qr-id') || '';
+      if (!/^[A-Za-z0-9_\-]+$/.test(qrId)) return;
+      if (card.querySelector('.tree-cert-link')) return;
+      var url = CERT_BASE + encodeURIComponent(qrId) + '__cert.pdf';
+      fetch(url, { method: 'HEAD', cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok || card.querySelector('.tree-cert-link')) return;
+          var actions = card.querySelector('.tree-actions');
+          if (!actions) return;
+          var a = document.createElement('a');
+          a.className = 'secondary tree-cert-link';
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = '\u2b07\ufe0f Certificate (PDF)';
+          actions.appendChild(a);
+        })
+        .catch(function () { /* no certificate link -- non-fatal */ });
+    });
   }
 
   // ---- awaiting a tree (KAN-276, design Stage 1) --------------------------
@@ -577,6 +611,7 @@
 
     setState(parts.join(''));
     wireGuardianEditors();
+    attachCertificateLinks();
   }
 
   // ---- view switching ----------------------------------------------------
