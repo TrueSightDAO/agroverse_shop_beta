@@ -154,6 +154,7 @@
   // Set by My Trees (/my-trees/) after sign-in: QR ids only.
   var MY_TREES_KEY = 'agroverse_map_my_trees';
   var FOCUS_ZOOM = 18;
+  var overview = [];   // farm points, for the all-Brazil view
 
   function idSet(list) {
     var o = {};
@@ -322,7 +323,10 @@
     document.getElementById('stat-trees').textContent = total ? fmt(total) : '—';
     document.getElementById('stat-farms').textContent = fmt(farmCount);
     document.getElementById('stat-sites').textContent = total ? fmt(farmSites + siteCount) : '—';
-    if (bounds.length) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 6 });
+    // With ?tree=, skip the overview: its zoom animation can finish after the
+    // jump to the tree and throw the map back out (seen on phones).
+    overview = bounds;
+    if (bounds.length && !focusId()) map.fitBounds(bounds, { padding: [60, 60], maxZoom: 6 });
     syncLayers();
   }
 
@@ -359,7 +363,11 @@
         map.fitBounds(own, { padding: [60, 60], maxZoom: FOCUS_ZOOM });
       });
     }
+    if (focus && !focusMarker && overview.length) {
+      map.fitBounds(overview, { padding: [60, 60], maxZoom: 6 });   // unknown tree: show the overview
+    }
     if (focusMarker) {
+      map.stop();
       map.setView(focusMarker.getLatLng(), FOCUS_ZOOM, { animate: false });
       syncLayers();
       focusMarker.openPopup();
