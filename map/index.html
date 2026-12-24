@@ -156,7 +156,8 @@
   var ADOPTED_SRC = 'https://raw.githubusercontent.com/TrueSightDAO/lineage-assets/main/map/adopted.geojson';
   // Set by My Trees (/my-trees/) after sign-in: QR ids only.
   var MY_TREES_KEY = 'agroverse_map_my_trees';
-  var FOCUS_ZOOM = 18;
+  var FOCUS_ZOOM = 17;      // one below MAX_ZOOM so a shared tree link can still be pinched closer
+  var MAX_ZOOM = 20;
   var overview = [];   // farm points, for the all-Brazil view
 
   function idSet(list) {
@@ -205,9 +206,9 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fmt(n) { return Number(n).toLocaleString('en-US'); }
 
-  var map = L.map('farm-map', { scrollWheelZoom: false }).setView([-9, -46], 5);
+  var map = L.map('farm-map', { scrollWheelZoom: false, touchZoom: true, bounceAtZoomLimits: false, maxZoom: MAX_ZOOM }).setView([-9, -46], 5);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+    maxNativeZoom: 19, maxZoom: MAX_ZOOM, attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
   map.on('focus', function () { map.scrollWheelZoom.enable(); });
 

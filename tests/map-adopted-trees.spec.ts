@@ -101,7 +101,36 @@ test.describe('on a phone', () => {
     await expect(page.locator('.leaflet-popup-content h3')).toHaveText('David F.’s tree', { timeout: 15000 });
     await page.waitForTimeout(1500); // let any leftover zoom animation finish
     await expect(page.locator('.leaflet-popup-content')).toBeVisible();
-    await expect(page.locator('.leaflet-control-zoom-in')).toHaveClass(/leaflet-disabled/); // at max zoom
+    // Zoomed in close, but not at the limit: there is still room to pinch closer.
+    await expect(page.locator('.leaflet-control-zoom-in')).not.toHaveClass(/leaflet-disabled/);
+    await expect(page.locator('.leaflet-control-zoom-out')).not.toHaveClass(/leaflet-disabled/);
+  });
+
+  test('two-finger pinch zooms the map in and out', async ({ page, context }) => {
+    await stub(page);
+    await page.goto('/map/?tree=OTHER_1');
+    await expect(page.locator('.leaflet-popup-content h3')).toHaveText('David F.’s tree', { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const box = (await page.locator('#farm-map').boundingBox())!;
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2 + 80; // below the popup
+    const cdp = await context.newCDPSession(page);
+    const scale = () => page.evaluate(() =>
+      new DOMMatrix(getComputedStyle(document.querySelector('.leaflet-proxy')!).transform).a);
+    async function pinch(from: number, to: number) {
+      const pts = (d: number) => [{ x: cx - d, y: cy, id: 0 }, { x: cx + d, y: cy, id: 1 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(from) });
+      for (let i = 1; i <= 10; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(from + (to - from) * i / 10) });
+        await page.waitForTimeout(30);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(1200);
+    }
+    const start = await scale();
+    await pinch(30, 120);                       // fingers apart: closer in
+    expect(await scale()).toBeGreaterThan(start);
+    await pinch(120, 20);                       // fingers together: further out
+    expect(await scale()).toBeLessThan(start);
   });
 });
 
