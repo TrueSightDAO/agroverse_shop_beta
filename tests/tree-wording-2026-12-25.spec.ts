@@ -19,4 +19,6 @@ test('the custom-bar page promises one tree per bar, planted in the Amazon', () 
   const text = readFileSync(join(ROOT, 'white-label/index.html'), 'utf8');
   // Gary 2026-12-25: plantings are Amazon-only for now.
   expect(text).toContain('Every bar you give plants a tree in the Amazon rainforest.');
+  expect(text).toContain('Each bar plants one tree in the Amazon rainforest.');
+  expect(text).not.toMatch(/Atlantic rainforests?/);
 });
