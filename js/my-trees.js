@@ -527,7 +527,7 @@
             factRow('Purchased', item.purchased_at) +
           '</ul>' +
           '<p class="pending-blurb">Give this tree a guardian name and we\u2019ll ' +
-            'match it to a newly planted cacao tree next to your others.</p>' +
+            'match it to a newly planted tree next to your others.</p>' +
           guardianEditor(qrId, '') +
           (item.scan_target
             ? '<div class="tree-actions">' +
@@ -545,7 +545,7 @@
     return (
       '<section class="pending-section">' +
         '<h2 class="pending-heading">Name a guardian \ud83c\udf31</h2>' +
-        '<p class="pending-intro">Each of these purchases plants a cacao tree. ' +
+        '<p class="pending-intro">Each of these purchases plants a tree. ' +
           'Name its guardian and we\u2019ll link it to a newly planted tree for you.</p>' +
         '<div class="trees-grid">' + pending.map(pendingCard).join('') + '</div>' +
       '</section>'
