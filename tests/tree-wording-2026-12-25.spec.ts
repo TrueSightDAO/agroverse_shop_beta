@@ -15,7 +15,8 @@ for (const file of PROMISE_FILES) {
   });
 }
 
-test('the custom-bar page still promises one tree per bar in both rainforests', () => {
+test('the custom-bar page promises one tree per bar, planted in the Amazon', () => {
   const text = readFileSync(join(ROOT, 'white-label/index.html'), 'utf8');
-  expect(text).toContain("Every bar you give plants a tree in Brazil's Amazon and Atlantic rainforests.");
+  // Gary 2026-12-25: plantings are Amazon-only for now.
+  expect(text).toContain('Every bar you give plants a tree in the Amazon rainforest.');
 });
