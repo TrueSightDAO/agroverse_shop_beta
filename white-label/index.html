@@ -140,6 +140,19 @@ footer { background-color: var(--color-primary); color: white; padding: 3rem 2re
         <button id="wl-download-template" class="wl-btn wl-btn-outline wl-btn-small" type="button">Download blank template (600&times;1200px)</button>
         <input type="file" id="wl-design-file" class="wl-file-input" accept="image/png,image/jpeg" hidden/>
       </div>
+      <!-- KAN-331: "Describe it" -- Edgar asks Nano Banana for a background;
+           it opens in the editor, where the customer adds logo and text. -->
+      <div id="wl-describe" class="wl-describe" style="display:none">
+        <p class="wl-describe-or" id="wl-describe-or">or</p>
+        <label for="wl-describe-prompt" class="wl-describe-label">Describe a background and we'll create it</label>
+        <textarea id="wl-describe-prompt" class="wl-describe-prompt" rows="3" maxlength="500" placeholder="e.g. soft watercolor of purple cacao pods and tropical leaves at dawn"></textarea>
+        <div class="wl-describe-row">
+          <button id="wl-describe-btn" class="wl-btn wl-btn-primary" type="button">Create background</button>
+          <span id="wl-describe-count" class="wl-describe-count"></span>
+        </div>
+        <p id="wl-describe-status" class="wl-describe-status" role="status" aria-live="polite" style="display:none"></p>
+        <p class="wl-describe-note">Backgrounds only: add your words and logo in the next step, so they print sharp. Up to 20 a day.</p>
+      </div>
       <div id="wl-upload-recover" class="wl-upload-recover" style="display:none">
         <p id="wl-upload-recover-msg" class="wl-error"></p>
         <div class="wl-upload-actions">
