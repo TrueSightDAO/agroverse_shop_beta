@@ -1136,7 +1136,10 @@
       error('wl-upload-error', 'Please confirm you own or have the right to use the logo.');
       return;
     }
+    var idleText = buttons.map(function (b) { return b.textContent; });
     buttons.forEach(function (b) { b.disabled = true; });
+    (thenOrder ? buttons[1] : buttons[0]).textContent = 'Saving…';
+    function idle() { buttons.forEach(function (b, i) { b.disabled = false; b.textContent = idleText[i]; }); }
 
     var designId = crypto.randomUUID();
     var filename = pendingDesignFile ? pendingDesignFile.name : 'custom-bar.png';
@@ -1156,7 +1159,7 @@
         if (currentBg) files.push([new File([currentBg.blob], designId + '.bg.png', { type: currentBg.blob.type || 'image/png' }), folder + '.bg.png']);
       } catch (e) {
         error('wl-upload-error', 'Could not prepare your design: ' + e.message);
-        buttons.forEach(function (b) { b.disabled = false; });
+        idle();
         return;
       }
     } else {
@@ -1184,16 +1187,7 @@
     formData.append('text', signResult.shareText);
     files.forEach(function (f) { formData.append('attachment', f[0], f[0].name); });
 
-    try {
-      var resp = await fetch(EDGAR_BASE + '/dao/submit_contribution', { method: 'POST', body: formData });
-      var body = await resp.json().catch(function() { return {}; });
-      buttons.forEach(function (b) { b.disabled = false; });
-
-      // KAN-327: Edgar drops a design aimed at a folder other than the
-      // verified signer's, so a valid signature alone does not mean it was stored.
-      if (body.signature_verification === 'success' && body.fileUploadedToGithub === false) {
-        error('wl-upload-error', 'Your design could not be saved. Please sign out, sign in again and retry.');
-      } else if (body.signature_verification === 'success') {
+    function onSaved() {
         if (editor) {
           resetStudio();
         } else {
@@ -1209,12 +1203,36 @@
         highlightDesignIdOnNextLoad = designId;
         if (thenOrder) orderAfterSave = designId;
         loadGallery();
+    }
+
+    try {
+      var resp = await fetch(EDGAR_BASE + '/dao/submit_contribution', { method: 'POST', body: formData });
+      var body = await resp.json().catch(function() { return {}; });
+      idle();
+
+      // KAN-327: Edgar drops a design aimed at a folder other than the
+      // verified signer's, so a valid signature alone does not mean it was stored.
+      if (body.signature_verification === 'success' && body.fileUploadedToGithub === false) {
+        error('wl-upload-error', 'Your design could not be saved. Please sign out, sign in again and retry.');
+      } else if (body.signature_verification === 'success') {
+        onSaved();
       } else {
         error('wl-upload-error', body.error || 'Upload failed. Signature verification: ' + body.signature_verification);
       }
     } catch (e) {
-      error('wl-upload-error', 'Network error: ' + e.message);
-      buttons.forEach(function (b) { b.disabled = false; });
+      // On mobile data the connection can drop after Edgar has already saved
+      // the design (iOS Safari reports "Load failed"; Gary's UAT 2026-12-26).
+      // The design id is ours, so look for it before calling it a failure.
+      (thenOrder ? buttons[1] : buttons[0]).textContent = 'Checking…';
+      var landed = false;
+      for (var attempt = 0; attempt < 5 && !landed; attempt++) {
+        await new Promise(function (r) { setTimeout(r, 3000); });
+        var listed = await fetchMyDesigns().catch(function () { return { designs: [] }; });
+        landed = (listed.designs || []).some(function (d) { return d.design_id === designId; });
+      }
+      idle();
+      if (landed) onSaved();
+      else error('wl-upload-error', 'Your connection dropped before the design was saved. Please check your signal and tap Save again.');
     }
   }
 

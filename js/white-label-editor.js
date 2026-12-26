@@ -72,7 +72,7 @@
     opts = opts || {};
     var id = 'wl-ed-' + (++uid);
     var state = {
-      bg: { img: null, zoom: 1, offsetX: 0, offsetY: 0 },
+      bg: { img: null, zoom: 1, offsetX: 0, offsetY: 0, rot: 0 },
       logo: null, // {src, img, x, y, scale, opacity, rot}
       texts: defaultTexts()
     };
@@ -100,7 +100,8 @@
     var zoomIn = range(1, 4, 0.01, 1);
     // Touch screens (Gary's UAT): one finger on the background scrolls the
     // page; two fingers move and zoom the image.
-    var bgGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Background image' }), field('Zoom', zoomIn)]);
+    var bgRot = range(-180, 180, 1, 0);
+    var bgGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Background image' }), field('Zoom', zoomIn), field('Rotation', bgRot)]);
 
     var logoFile = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/svg+xml' });
     var logoScale = range(0.1, 3, 0.01, 1);
@@ -113,7 +114,8 @@
     var logoGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Logo' }), field('Add a logo (PNG, JPG or SVG)', logoFile), logoControls]);
 
     var textUi = [0, 1].map(function (i) {
-      var t = el('input', { type: 'text', maxlength: '60', placeholder: i === 0 ? 'e.g. Holiday Reserve' : 'e.g. From the Smith family, 2026' });
+      // Multi-line (Gary's UAT): Enter starts a new line.
+      var t = el('textarea', { rows: '2', maxlength: '120', className: 'wl-ed-textarea', placeholder: i === 0 ? 'e.g. Holiday Reserve' : 'e.g. From the Smith family\nChristmas 2026' });
       var font = el('select', {}, FONTS.map(function (f) { return el('option', { value: f, text: f }); }));
       var size = range(24, 160, 1, state.texts[i].size);
       var color = el('input', { type: 'color', value: state.texts[i].color });
@@ -126,7 +128,7 @@
       var alignRow = el('div', { className: 'wl-ed-align-row', role: 'group', 'aria-label': 'Alignment' }, aligns);
       var group = el('fieldset', { className: 'wl-ed-group' }, [
         el('legend', { text: i === 0 ? 'Bar name' : 'Subtitle' }),
-        field(i === 0 ? 'Bar name (big text on the label)' : 'Subtitle (smaller line)', t),
+        field(i === 0 ? 'Bar name (big text on the label; Enter for a new line)' : 'Subtitle (smaller text; Enter for a new line)', t),
         field('Font', font), field('Size', size), field('Colour', color),
         field('Outline thickness', stroke), field('Outline colour', strokeColor),
         field('Rotation', rot), alignRow
@@ -140,17 +142,27 @@
     container.appendChild(root);
 
     // ---------- geometry ----------
+    // The background is drawn centred at (W/2 + offsetX, H/2 + offsetY), turned
+    // by bg.rot. It must always cover the whole label: the base scale covers the
+    // label's bounding box in the image's own axes, and the offset is clamped
+    // (in those axes) to the slack that zoom leaves.
     function bgRect() {
       var img = state.bg.img;
       if (!img) return null;
-      var base = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+      var a = (state.bg.rot || 0) * RAD, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+      var needW = W * c + H * sn, needH = W * sn + H * c;
+      var base = Math.max(needW / img.naturalWidth, needH / img.naturalHeight);
       var w = img.naturalWidth * base * state.bg.zoom;
       var h = img.naturalHeight * base * state.bg.zoom;
-      var maxX = (w - W) / 2;
-      var maxY = (h - H) / 2;
-      state.bg.offsetX = clamp(state.bg.offsetX, -maxX, maxX);
-      state.bg.offsetY = clamp(state.bg.offsetY, -maxY, maxY);
-      return { x: (W - w) / 2 + state.bg.offsetX, y: (H - h) / 2 + state.bg.offsetY, w: w, h: h };
+      var ca = Math.cos(a), sa = Math.sin(a);
+      // offset into image axes, clamp, back to canvas axes
+      var lx = state.bg.offsetX * ca + state.bg.offsetY * sa;
+      var ly = -state.bg.offsetX * sa + state.bg.offsetY * ca;
+      lx = clamp(lx, -(w - needW) / 2, (w - needW) / 2);
+      ly = clamp(ly, -(h - needH) / 2, (h - needH) / 2);
+      state.bg.offsetX = lx * ca - ly * sa;
+      state.bg.offsetY = lx * sa + ly * ca;
+      return { cx: W / 2 + state.bg.offsetX, cy: H / 2 + state.bg.offsetY, w: w, h: h, a: a };
     }
 
     // Logo and text rects are in each layer's own frame: origin at its anchor
@@ -170,13 +182,21 @@
 
     function fontCss(t) { return t.size + 'px "' + t.font + '", ' + (FALLBACK[t.font] || 'serif'); }
 
+    function lines(t) { return String(t.text).split('\n'); }
+    function lineHeight(t) { return t.size * 1.15; }
+    function widest(t) {
+      ctx.font = fontCss(t);
+      return Math.max.apply(null, lines(t).map(function (l) { return ctx.measureText(l).width; }));
+    }
+
+    // (x, y) is the first line's baseline; further lines go below it.
     function textRect(t) {
       if (!t.text) return null;
-      ctx.font = fontCss(t);
-      var w = ctx.measureText(t.text).width;
+      var w = widest(t);
+      var extra = (lines(t).length - 1) * lineHeight(t);
       var x = t.align === 'left' ? 0 : t.align === 'right' ? -w : -w / 2;
       var pad = t.stroke || 0;
-      return { x: x - pad, y: -t.size * 0.85 - pad, w: w + 2 * pad, h: t.size * 1.1 + 2 * pad };
+      return { x: x - pad, y: -t.size * 0.85 - pad, w: w + 2 * pad, h: t.size * 1.1 + extra + 2 * pad };
     }
 
     // ---------- drawing ----------
@@ -184,7 +204,13 @@
       c.fillStyle = '#3a1f14';
       c.fillRect(0, 0, W, H);
       var r = bgRect();
-      if (r) c.drawImage(state.bg.img, r.x, r.y, r.w, r.h);
+      if (r) {
+        c.save();
+        c.translate(r.cx, r.cy);
+        c.rotate(r.a);
+        c.drawImage(state.bg.img, -r.w / 2, -r.h / 2, r.w, r.h);
+        c.restore();
+      }
       var lr = logoRect();
       if (lr) {
         c.save();
@@ -209,11 +235,11 @@
           c.lineJoin = 'round';
           c.lineWidth = t.stroke * 2;
           c.strokeStyle = t.strokeColor;
-          c.strokeText(t.text, 0, 0);
+          lines(t).forEach(function (l, n) { c.strokeText(l, 0, n * lineHeight(t)); });
           c.shadowColor = 'transparent';
         }
         c.fillStyle = t.color;
-        c.fillText(t.text, 0, 0);
+        lines(t).forEach(function (l, n) { c.fillText(l, 0, n * lineHeight(t)); });
         c.restore();
       });
     }
@@ -351,7 +377,7 @@
       selected = target;
       gesture = { start: g, target: target,
         x: layer ? layer.x : state.bg.offsetX, y: layer ? layer.y : state.bg.offsetY,
-        rot: layer ? layer.rot || 0 : 0,
+        rot: layer ? layer.rot || 0 : state.bg.rot || 0,
         size: target === 'logo' ? layer.scale : layer ? layer.size : state.bg.zoom };
       render();
     }
@@ -361,17 +387,18 @@
       if (e.touches.length < 2) return;
       var g = twoFinger(e), s = gesture.start;
       var k = g.dist / s.dist, dx = g.mid.x - s.mid.x, dy = g.mid.y - s.mid.y;
+      var rot = gesture.rot + (g.angle - s.angle) / RAD;
+      rot = ((rot + 540) % 360) - 180;
+      if (Math.abs(rot) < 3) rot = 0; // snap back to straight
+      rot = Math.round(rot);
       if (gesture.target === null) {
         state.bg.zoom = clamp(gesture.size * k, 1, 4);
+        state.bg.rot = rot;
         state.bg.offsetX = gesture.x + dx;
         state.bg.offsetY = gesture.y + dy;
       } else {
         var layer = gesture.target === 'logo' ? state.logo : state.texts[gesture.target];
-        var turn = (g.angle - s.angle) / RAD;
-        var rot = gesture.rot + turn;
-        rot = ((rot + 540) % 360) - 180;
-        if (Math.abs(rot) < 3) rot = 0; // snap back to straight
-        layer.rot = Math.round(rot);
+        layer.rot = rot;
         layer.x = clamp(gesture.x + dx, 0, W);
         layer.y = clamp(gesture.y + dy, 0, H);
         if (gesture.target === 'logo') layer.scale = clamp(gesture.size * k, 0.1, 3);
@@ -404,8 +431,7 @@
       var t = state.texts[i];
       if (!t.text) return;
       var maxW = W - 2 * SAFE - 8;
-      ctx.font = fontCss(t);
-      var w = ctx.measureText(t.text).width;
+      var w = widest(t);
       if (w > maxW) {
         t.size = Math.max(24, Math.floor(t.size * maxW / w));
         textUi[i].size.value = String(t.size);
@@ -416,6 +442,7 @@
     // ---------- controls ----------
     function syncControls() {
       zoomIn.value = String(state.bg.zoom);
+      bgRot.value = String(state.bg.rot || 0);
       logoControls.style.display = state.logo ? '' : 'none';
       rights.style.display = state.logo ? '' : 'none';
       if (state.logo) {
@@ -436,6 +463,7 @@
       });
     }
 
+    bgRot.addEventListener('input', function () { state.bg.rot = clamp(parseInt(bgRot.value, 10) || 0, -180, 180); changed(); });
     zoomIn.addEventListener('input', function () { state.bg.zoom = clamp(parseFloat(zoomIn.value) || 1, 1, 4); changed(); });
     logoFile.addEventListener('change', function () {
       if (logoFile.files && logoFile.files[0]) api.addLogo(logoFile.files[0]);
@@ -470,7 +498,7 @@
       setBackground: function (src) {
         return loadImage(src).then(function (img) {
           state.bg.img = img;
-          state.bg.zoom = 1; state.bg.offsetX = 0; state.bg.offsetY = 0;
+          state.bg.zoom = 1; state.bg.offsetX = 0; state.bg.offsetY = 0; state.bg.rot = 0;
           syncControls(); changed();
         });
       },
@@ -497,7 +525,7 @@
       getLayers: function () {
         return {
           v: 1,
-          background: { zoom: state.bg.zoom, offsetX: state.bg.offsetX, offsetY: state.bg.offsetY },
+          background: { zoom: state.bg.zoom, offsetX: state.bg.offsetX, offsetY: state.bg.offsetY, rot: state.bg.rot || 0 },
           logo: state.logo ? { src: state.logo.src, x: state.logo.x, y: state.logo.y, scale: state.logo.scale, opacity: state.logo.opacity, rot: state.logo.rot || 0 } : null,
           texts: state.texts.map(function (t) {
             return { text: t.text, font: t.font, size: t.size, color: t.color, align: t.align, x: t.x, y: t.y,
@@ -511,11 +539,12 @@
         state.bg.zoom = clamp(+b.zoom || 1, 1, 4);
         state.bg.offsetX = +b.offsetX || 0;
         state.bg.offsetY = +b.offsetY || 0;
+        state.bg.rot = clamp(+b.rot || 0, -180, 180);
         var d = defaultTexts();
         state.texts = [0, 1].map(function (i) {
           var t = (json.texts || [])[i] || {};
           return {
-            text: String(t.text || ''),
+            text: String(t.text || '').slice(0, 120),
             font: FONTS.indexOf(t.font) >= 0 ? t.font : d[i].font,
             size: clamp(+t.size || d[i].size, 24, 160),
             color: /^#[0-9a-fA-F]{6}$/.test(t.color || '') ? t.color : d[i].color,
@@ -536,7 +565,7 @@
           : Promise.resolve(state.logo = null);
         return p.then(ensureFonts).then(function () { selected = null; syncControls(); changed(); });
       },
-      clearBackground: function () { state.bg.img = null; state.bg.zoom = 1; state.bg.offsetX = 0; state.bg.offsetY = 0; syncControls(); changed(); },
+      clearBackground: function () { state.bg.img = null; state.bg.zoom = 1; state.bg.offsetX = 0; state.bg.offsetY = 0; state.bg.rot = 0; syncControls(); changed(); },
       hasBackground: function () { return !!state.bg.img; },
       rightsConfirmed: function () { return !state.logo || rightsBox.checked; },
       destroy: function () {
