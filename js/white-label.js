@@ -707,11 +707,17 @@
   var pendingDesignFile = null;
   var pendingBadFile = null; // held for the auto-fit escape hatch
 
+  // KAN-334: "On the bar" scene previews (js/white-label-preview.js). Optional:
+  // if that script is missing the flat image is still shown, so nothing breaks.
+  var uploadScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-upload-scene')) : null;
+  var orderScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-order-scene'), { scene: 'gift' }) : null;
+
   function showPreview(file) {
     pendingDesignFile = file;
     var reader = new FileReader();
     reader.onload = function(e) {
       document.getElementById('wl-upload-preview-img').src = e.target.result;
+      if (uploadScene) uploadScene.setArt(e.target.result);
       show('wl-upload-preview');
       dropZone.style.display = 'none';
       hide('wl-upload-recover');
@@ -872,6 +878,7 @@
     hide('wl-marketing-frame');
     show('wl-order');
     document.getElementById('wl-order-design-img').src = design.image_url;
+    if (orderScene) orderScene.setArt(design.image_url);
     document.getElementById('wl-order-design-name').textContent = design.filename || 'Design ' + design.design_id.substring(0, 8);
     updateOrderSummary();
     updateProduceButton();
