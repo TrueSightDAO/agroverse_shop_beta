@@ -781,9 +781,68 @@
       show('wl-upload-preview');
       dropZone.style.display = 'none';
       hide('wl-upload-recover');
+      hide('wl-describe-or');
     };
     reader.readAsDataURL(file);
   }
+
+  // KAN-331: "Describe it". Edgar asks Nano Banana for a 600x1200 background
+  // (signed request; 20 a day per person). It opens in the editor; if the
+  // editor is already open only the background changes, so the customer's
+  // text and logo stay where they put them.
+  var describeBtn = document.getElementById('wl-describe-btn');
+  if (window.WLEditor && describeBtn) show('wl-describe');
+
+  function describeStatus(msg, isError) {
+    var st = document.getElementById('wl-describe-status');
+    st.textContent = msg;
+    st.className = 'wl-describe-status' + (isError ? ' wl-describe-error' : '');
+    st.style.display = msg ? '' : 'none';
+  }
+
+  function editorOpen() {
+    return !!editor && document.getElementById('wl-upload-preview').style.display !== 'none';
+  }
+
+  if (describeBtn) describeBtn.addEventListener('click', async function () {
+    var prompt = document.getElementById('wl-describe-prompt').value.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!prompt) { describeStatus('Describe the background you want first.', true); return; }
+    if (!client.publicKey) { describeStatus('Please sign in first.', true); return; }
+    var idle = describeBtn.textContent;
+    describeBtn.disabled = true;
+    describeBtn.textContent = 'Creating…';
+    describeStatus('Creating your background. This takes about 10 seconds.', false);
+    try {
+      var signed = await client.sign('DESIGN GENERATE REQUEST', { Timestamp: new Date().toISOString(), Prompt: prompt });
+      var fd = new FormData();
+      fd.append('text', signed.shareText);
+      var resp = await fetch(EDGAR_BASE + '/dao/designs/generate', { method: 'POST', body: fd });
+      var body = await resp.json().catch(function () { return {}; });
+      if (resp.status === 403) { describeStatus('Finish verifying your email to create backgrounds.', true); return; }
+      if (!resp.ok || body.status !== 'ok' || !body.image) {
+        describeStatus(body.error || 'Could not create a background. Please try again.', true);
+        return;
+      }
+      if (typeof body.remaining_today === 'number') {
+        document.getElementById('wl-describe-count').textContent = body.remaining_today + ' left today';
+      }
+      var blob = await (await fetch(body.image)).blob();
+      var file = new File([blob], 'described-background.png', { type: 'image/png' });
+      hide('wl-upload-lowres');
+      if (editorOpen()) {
+        pendingDesignFile = file;
+        await editor.setBackground(body.image);
+      } else {
+        showPreview(file);
+      }
+      describeStatus('Done. Drag to position it, then add your logo and text below.', false);
+    } catch (e) {
+      describeStatus('Network error: ' + e.message, true);
+    } finally {
+      describeBtn.disabled = false;
+      describeBtn.textContent = idle;
+    }
+  });
 
   function warnIfLowRes(file) {
     var url = URL.createObjectURL(file);
@@ -885,6 +944,8 @@
     hide('wl-upload-preview');
     dropZone.style.display = '';
     hide('wl-upload-error');
+    show('wl-describe-or');
+    describeStatus('', false);
   });
 
   document.getElementById('wl-upload-submit').addEventListener('click', async function() {
@@ -956,6 +1017,8 @@
         pendingDesignFile = null;
         hide('wl-upload-preview');
         dropZone.style.display = '';
+        show('wl-describe-or');
+        describeStatus('', false);
         document.getElementById('wl-upload-panel').style.display = 'none';
         // B9: the panel used to just close, indistinguishable from a silent
         // failure. Confirm explicitly, then highlight the new card once the

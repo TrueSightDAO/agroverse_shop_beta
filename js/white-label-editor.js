@@ -270,6 +270,21 @@
     canvas.addEventListener('pointerup', onUp);
     canvas.addEventListener('pointercancel', onUp);
 
+    // While typing, shrink a line that would run past the safe area (never
+    // below 24px), and recentre it horizontally if it was centred.
+    function fitText(i) {
+      var t = state.texts[i];
+      if (!t.text) return;
+      var maxW = W - 2 * SAFE - 8;
+      ctx.font = fontCss(t);
+      var w = ctx.measureText(t.text).width;
+      if (w > maxW) {
+        t.size = Math.max(24, Math.floor(t.size * maxW / w));
+        textUi[i].size.value = String(t.size);
+        if (t.align === 'center') t.x = W / 2;
+      }
+    }
+
     // ---------- controls ----------
     function syncControls() {
       zoomIn.value = String(state.bg.zoom);
@@ -305,7 +320,7 @@
     textUi.forEach(function (u, i) {
       // Read state.texts on every event: loadLayers() replaces the array.
       var t = { get 0() { return state.texts[0]; }, get 1() { return state.texts[1]; } };
-      u.text.addEventListener('input', function () { t[i].text = u.text.value; selected = i; changed(); });
+      u.text.addEventListener('input', function () { t[i].text = u.text.value; selected = i; fitText(i); changed(); });
       u.font.addEventListener('change', function () { t[i].font = u.font.value; ensureFonts().then(changed); });
       u.size.addEventListener('input', function () { t[i].size = clamp(parseInt(u.size.value, 10) || 24, 24, 160); ensureFonts().then(changed); });
       u.color.addEventListener('input', function () { t[i].color = u.color.value; changed(); });
