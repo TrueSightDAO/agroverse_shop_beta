@@ -81,7 +81,7 @@
     // ---------- DOM ----------
     var canvas = el('canvas', { className: 'wl-ed-canvas', width: W, height: H, 'aria-label': 'Label design canvas' });
     var ctx = canvas.getContext('2d');
-    var hint = el('p', { className: 'wl-ed-hint', text: 'Keep text inside the dashed line. Drag the image, logo or text to move it.' });
+    var hint = el('p', { className: 'wl-ed-hint', text: 'Drag your bar name, subtitle or logo to move them. Keep them inside the dashed line.' });
 
     function field(labelText, input) {
       var fid = id + '-' + (++uid);
@@ -93,7 +93,12 @@
     }
 
     var zoomIn = range(1, 4, 0.01, 1);
-    var bgGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Background' }), field('Zoom', zoomIn)]);
+    // Touch screens: a finger on the background scrolls the page (UAT). To
+    // reposition the image on touch, the customer turns on "Move image".
+    var moveBtn = el('button', { type: 'button', className: 'wl-btn wl-btn-outline wl-ed-move', 'aria-pressed': 'false', text: 'Move image' });
+    var moveHint = el('p', { className: 'wl-ed-move-hint', text: 'Drag on the label to reposition the image. Tap Done when finished.' });
+    moveHint.style.display = 'none';
+    var bgGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Background image' }), field('Zoom', zoomIn), moveBtn, moveHint]);
 
     var logoFile = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/svg+xml' });
     var logoScale = range(0.1, 3, 0.01, 1);
@@ -105,7 +110,7 @@
     var logoGroup = el('fieldset', { className: 'wl-ed-group' }, [el('legend', { text: 'Logo' }), field('Add a logo (PNG, JPG or SVG)', logoFile), logoControls]);
 
     var textUi = [0, 1].map(function (i) {
-      var t = el('input', { type: 'text', maxlength: '60', placeholder: i === 0 ? 'e.g. Happy Holidays' : 'e.g. from the Smith family' });
+      var t = el('input', { type: 'text', maxlength: '60', placeholder: i === 0 ? 'e.g. Holiday Reserve' : 'e.g. From the Smith family, 2026' });
       var font = el('select', {}, FONTS.map(function (f) { return el('option', { value: f, text: f }); }));
       var size = range(24, 160, 1, state.texts[i].size);
       var color = el('input', { type: 'color', value: state.texts[i].color });
@@ -114,13 +119,14 @@
       });
       var alignRow = el('div', { className: 'wl-ed-align-row', role: 'group', 'aria-label': 'Alignment' }, aligns);
       var group = el('fieldset', { className: 'wl-ed-group' }, [
-        el('legend', { text: 'Line ' + (i + 1) }),
-        field('Text', t), field('Font', font), field('Size', size), field('Colour', color), alignRow
+        el('legend', { text: i === 0 ? 'Bar name' : 'Subtitle' }),
+        field(i === 0 ? 'Bar name (big text on the label)' : 'Subtitle (smaller line)', t),
+        field('Font', font), field('Size', size), field('Colour', color), alignRow
       ]);
       return { group: group, text: t, font: font, size: size, color: color, aligns: aligns };
     });
 
-    var controls = el('div', { className: 'wl-ed-controls' }, [bgGroup, logoGroup, textUi[0].group, textUi[1].group]);
+    var controls = el('div', { className: 'wl-ed-controls' }, [textUi[0].group, textUi[1].group, logoGroup, bgGroup]);
     var stage = el('div', { className: 'wl-ed-stage' }, [canvas, hint]);
     var root = el('div', { className: 'wl-ed' }, [stage, controls]);
     container.appendChild(root);
@@ -203,6 +209,16 @@
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.strokeRect(SAFE, SAFE, W - 2 * SAFE, H - 2 * SAFE);
       ctx.restore();
+      // On-screen only: show where the bar name and subtitle go until typed.
+      state.texts.forEach(function (t, i) {
+        if (t.text) return;
+        ctx.save();
+        ctx.font = fontCss(t);
+        ctx.textAlign = t.align;
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillText(i === 0 ? 'Your bar name' : 'Your subtitle', t.x, t.y);
+        ctx.restore();
+      });
       if (selected === 'logo') outline(logoRect());
       else if (selected === 0 || selected === 1) outline(textRect(state.texts[selected]));
     }
@@ -233,9 +249,15 @@
       return null;
     }
 
+    var moveMode = false;
+
     function onDown(e) {
       var p = toCanvas(e);
       selected = hitTest(p);
+      if (selected === null && e.pointerType === 'touch' && !moveMode) {
+        render(); // a finger on the background scrolls the page
+        return;
+      }
       var target = selected === 'logo' ? state.logo : (selected === null ? state.bg : state.texts[selected]);
       drag = {
         id: e.pointerId, start: p,
@@ -265,6 +287,12 @@
     function onUp(e) {
       if (drag && drag.id === e.pointerId) drag = null;
     }
+    // Decide before the browser starts scrolling: block the scroll only when the
+    // finger lands on the logo or text, or the customer is moving the image.
+    canvas.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      if (moveMode || hitTest(toCanvas(e.touches[0])) !== null) e.preventDefault();
+    }, { passive: false });
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
     canvas.addEventListener('pointerup', onUp);
@@ -304,6 +332,13 @@
       });
     }
 
+    moveBtn.addEventListener('click', function () {
+      moveMode = !moveMode;
+      moveBtn.setAttribute('aria-pressed', moveMode ? 'true' : 'false');
+      moveBtn.textContent = moveMode ? 'Done moving' : 'Move image';
+      moveHint.style.display = moveMode ? '' : 'none';
+      canvas.classList.toggle('wl-ed-canvas--moving', moveMode);
+    });
     zoomIn.addEventListener('input', function () { state.bg.zoom = clamp(parseFloat(zoomIn.value) || 1, 1, 4); changed(); });
     logoFile.addEventListener('change', function () {
       if (logoFile.files && logoFile.files[0]) api.addLogo(logoFile.files[0]);
@@ -394,6 +429,8 @@
           : Promise.resolve(state.logo = null);
         return p.then(ensureFonts).then(function () { selected = null; syncControls(); changed(); });
       },
+      clearBackground: function () { state.bg.img = null; state.bg.zoom = 1; state.bg.offsetX = 0; state.bg.offsetY = 0; syncControls(); changed(); },
+      hasBackground: function () { return !!state.bg.img; },
       rightsConfirmed: function () { return !state.logo || rightsBox.checked; },
       destroy: function () {
         destroyed = true;
