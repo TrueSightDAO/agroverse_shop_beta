@@ -710,7 +710,7 @@
   // KAN-334: "On the bar" scene previews (js/white-label-preview.js). Optional:
   // if that script is missing the flat image is still shown, so nothing breaks.
   var uploadScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-upload-scene')) : null;
-  var orderScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-order-scene'), { scene: 'gift' }) : null;
+  var orderScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-order-scene')) : null;
 
   function showPreview(file) {
     pendingDesignFile = file;
