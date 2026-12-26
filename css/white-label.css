@@ -245,3 +245,5 @@
 @media (max-width: 640px) {
   .wl-studio-actions .wl-btn { flex: 1 1 100%; }
 }
+
+.wl-ed-textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #d0c8bc; border-radius: 6px; resize: vertical; min-height: 64px; }
