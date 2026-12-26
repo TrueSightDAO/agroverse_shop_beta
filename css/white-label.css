@@ -171,7 +171,7 @@
 /* ── KAN-328: design editor (WLEditor) ─────────────────────────────── */
 .wl-ed { display: flex; flex-direction: column; gap: 20px; align-items: stretch; }
 .wl-ed-stage { display: flex; flex-direction: column; align-items: center; }
-.wl-ed-canvas { width: 100%; max-width: 300px; aspect-ratio: 1 / 2; height: auto; border-radius: 6px; box-shadow: 0 6px 18px rgba(58, 31, 20, 0.25); touch-action: pan-y pinch-zoom; cursor: grab; background: #3a1f14; }
+.wl-ed-canvas { width: 100%; max-width: 300px; aspect-ratio: 1 / 2; height: auto; border-radius: 6px; box-shadow: 0 6px 18px rgba(58, 31, 20, 0.25); touch-action: pan-y; cursor: grab; background: #3a1f14; }
 .wl-ed-canvas--moving { touch-action: none; outline: 3px solid #f5c542; outline-offset: 2px; }
 .wl-ed-move { width: 100%; }
 .wl-ed-move[aria-pressed="true"] { background: #5a4e3c; color: #fff; border-color: #5a4e3c; }
