@@ -1,34 +1,27 @@
 /*
- * KAN-334 -- "See it on the bar": the customer's REAL label art composited
- * into a photo scene of our kraft pouch.
+ * KAN-334 -- "On the bar": the customer's REAL label art shown on our 81% dark
+ * chocolate bar.
  *
- * The scenes in /assets/images/products/preview-scenes/ were rendered ONCE by
- * the gotde.cn package engine (records 65-71, 2026-12-26) with a BLANK white
- * label, then the label's box was measured from the pixels. The customer's
- * artwork is never sent to gotde: per PRINT_ON_DEMAND_MOCKUP_GENERATION.md
- * ("When NOT to use gotde") the engine would redraw it, so the preview could
- * not be trusted. Here the true PNG is drawn into the measured box, so what
- * you see is what we print.
- *
- * Label art is 1:2 (2"x4"). A scene's blank label can be a little wider than
- * 1:2; the art is fitted to the label height and the leftover white strips
- * are painted over with the pouch texture beside them, so the visible label
- * is exactly the printed shape. The art is drawn with "multiply" over the
- * blank label, which keeps the scene's lighting on the print.
+ * The scene is our own product photo (81-dark-chocolate-bar-50g-packaging.jpg,
+ * cropped to the bar's envelope). Nothing outside the 2"x4" label is generated
+ * or altered (Gary 2026-12-26): the customer's PNG simply replaces the printed
+ * label, in the label box measured from the photo's pixels.
  */
 (function (root) {
   'use strict';
 
   var BASE = '/assets/images/products/preview-scenes/';
-  var SCENES = [{"id": "gift", "name": "Gift", "src": "gift.jpg", "width": 768, "height": 1152, "label": [214, 361, 548, 922]}, {"id": "kraft", "name": "Kraft pouch", "src": "kraft.jpg", "width": 768, "height": 1152, "label": [185, 278, 582, 935]}, {"id": "table", "name": "With cacao", "src": "table.jpg", "width": 768, "height": 1152, "label": [249, 368, 515, 804]}, {"id": "wedding", "name": "Wedding table", "src": "wedding.jpg", "width": 768, "height": 1152, "label": [252, 348, 520, 878]}, {"id": "leaves", "name": "Rainforest", "src": "leaves.jpg", "width": 768, "height": 1152, "label": [260, 327, 514, 838]}, {"id": "white", "name": "Studio", "src": "white.jpg", "width": 768, "height": 1152, "label": [188, 245, 580, 948]}];
-  var LABEL_ASPECT = 0.5; // 2" x 4"
+  // label = [x0, y0, x1, y1] in the scene's pixels. Measured: 1189..1454 x 220..743, widened 2-4 px so no old-label edge shows
+  // on the original photo, minus the 1019 px crop offset. Aspect 0.507 ~ 2:4.
+  var SCENES = [
+    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 578, height: 900, label: [168, 218, 440, 747] }
+  ];
   var cache = {};
 
-  function load(src, cors) {
+  function load(src) {
     if (cache[src]) return cache[src];
     cache[src] = new Promise(function (resolve, reject) {
       var img = new Image();
-      if (cors) img.crossOrigin = 'anonymous';
       img.onload = function () { resolve(img); };
       img.onerror = function () { delete cache[src]; reject(new Error('image failed: ' + src)); };
       img.src = src;
@@ -36,60 +29,9 @@
     return cache[src];
   }
 
-  // The box the art occupies inside a scene's blank label: full label height,
-  // 1:2 wide, centred. Exposed for tests.
+  // The label box the art fills. Exposed for tests.
   function artBox(label) {
-    var x0 = label[0], y0 = label[1], x1 = label[2], y1 = label[3];
-    var h = y1 - y0, w = x1 - x0;
-    var aw = Math.min(w, Math.round(h * LABEL_ASPECT));
-    var ah = Math.round(aw / LABEL_ASPECT);
-    var ax = x0 + Math.round((w - aw) / 2);
-    var ay = y0 + Math.round((h - ah) / 2);
-    return { x: ax, y: ay, w: aw, h: ah };
-  }
-
-  function drawScene(ctx, scene, sceneImg) {
-    var L = scene.label;
-    var box = artBox(L);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.drawImage(sceneImg, 0, 0, scene.width, scene.height);
-    // Paint the blank-label strips outside the art box with the pouch beside them.
-    var pad = 3, src = 10;
-    var leftW = box.x - L[0], rightW = L[2] - (box.x + box.w);
-    if (leftW > 0) {
-      ctx.drawImage(sceneImg, L[0] - pad - src, L[1] - pad, src, L[3] - L[1] + 2 * pad,
-                    L[0] - pad, L[1] - pad, leftW + pad, L[3] - L[1] + 2 * pad);
-    }
-    if (rightW > 0) {
-      ctx.drawImage(sceneImg, L[2] + pad, L[1] - pad, src, L[3] - L[1] + 2 * pad,
-                    box.x + box.w, L[1] - pad, rightW + pad, L[3] - L[1] + 2 * pad);
-    }
-    var topH = box.y - L[1], botH = L[3] - (box.y + box.h);
-    if (topH > 0) {
-      ctx.drawImage(sceneImg, box.x, L[1] - pad - src, box.w, src, box.x, L[1] - pad, box.w, topH + pad);
-    }
-    if (botH > 0) {
-      ctx.drawImage(sceneImg, box.x, L[3] + pad, box.w, src, box.x, box.y + box.h, box.w, botH + pad);
-    }
-    return box;
-  }
-
-  /*
-   * Render scene `sceneId` with `artSrc` (URL or data: URL) into `canvas`.
-   * Resolves to the canvas; rejects if an image cannot load.
-   */
-  function render(canvas, sceneId, artSrc) {
-    var scene = byId(sceneId);
-    canvas.width = scene.width;
-    canvas.height = scene.height;
-    return Promise.all([load(BASE + scene.src, false), load(artSrc, false)]).then(function (imgs) {
-      var ctx = canvas.getContext('2d');
-      var box = drawScene(ctx, scene, imgs[0]);
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.drawImage(imgs[1], box.x, box.y, box.w, box.h);
-      ctx.globalCompositeOperation = 'source-over';
-      return canvas;
-    });
+    return { x: label[0], y: label[1], w: label[2] - label[0], h: label[3] - label[1] };
   }
 
   function byId(id) {
@@ -97,10 +39,23 @@
     return SCENES[0];
   }
 
+  /* Render scene `sceneId` with `artSrc` (URL or data: URL) into `canvas`. */
+  function render(canvas, sceneId, artSrc) {
+    var scene = byId(sceneId);
+    canvas.width = scene.width;
+    canvas.height = scene.height;
+    return Promise.all([load(BASE + scene.src), load(artSrc)]).then(function (imgs) {
+      var ctx = canvas.getContext('2d');
+      var box = artBox(scene.label);
+      ctx.drawImage(imgs[0], 0, 0, scene.width, scene.height);
+      ctx.drawImage(imgs[1], box.x, box.y, box.w, box.h);
+      return canvas;
+    });
+  }
+
   /*
-   * Mount a preview with scene chips into `container`. Returns
-   * { setArt(src), setScene(id) }. The flat design stays the primary image
-   * elsewhere on the page; this is the "how it looks" view.
+   * Mount a preview into `container`. Returns { setArt(src), setScene(id) }.
+   * Scene chips appear only when there is more than one scene.
    */
   function mount(container, opts) {
     opts = opts || {};
@@ -109,38 +64,43 @@
     var canvas = document.createElement('canvas');
     canvas.className = 'wl-scene-canvas';
     canvas.setAttribute('role', 'img');
-    var chips = document.createElement('div');
-    chips.className = 'wl-scene-chips';
-    chips.setAttribute('role', 'radiogroup');
-    chips.setAttribute('aria-label', 'Preview scene');
     var note = document.createElement('p');
     note.className = 'wl-scene-note';
-    note.textContent = 'Your label, exactly as printed, on our kraft pouch. The setting is illustrative.';
-    var state = { scene: opts.scene || SCENES[0].id, art: null };
-    SCENES.forEach(function (s) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'wl-scene-chip';
-      b.textContent = s.name;
-      b.setAttribute('role', 'radio');
-      b.dataset.scene = s.id;
-      b.addEventListener('click', function () { api.setScene(s.id); });
-      chips.appendChild(b);
-    });
+    note.textContent = 'Your label, exactly as printed, on our 81% dark chocolate bar.';
+    var chips = null;
+    var state = { scene: byId(opts.scene).id, art: null };
     container.appendChild(canvas);
-    container.appendChild(chips);
+    if (SCENES.length > 1) {
+      chips = document.createElement('div');
+      chips.className = 'wl-scene-chips';
+      chips.setAttribute('role', 'radiogroup');
+      chips.setAttribute('aria-label', 'Preview scene');
+      SCENES.forEach(function (s) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'wl-scene-chip';
+        b.textContent = s.name;
+        b.setAttribute('role', 'radio');
+        b.dataset.scene = s.id;
+        b.addEventListener('click', function () { api.setScene(s.id); });
+        chips.appendChild(b);
+      });
+      container.appendChild(chips);
+    }
     container.appendChild(note);
 
     function paint() {
-      Array.prototype.forEach.call(chips.children, function (b) {
-        var on = b.dataset.scene === state.scene;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-checked', on ? 'true' : 'false');
-      });
-      canvas.setAttribute('aria-label', 'Your design on the chocolate bar pouch, ' + byId(state.scene).name + ' scene');
+      if (chips) {
+        Array.prototype.forEach.call(chips.children, function (b) {
+          var on = b.dataset.scene === state.scene;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+      }
+      canvas.setAttribute('aria-label', 'Your design on the ' + byId(state.scene).name);
       if (!state.art) return Promise.resolve();
       return render(canvas, state.scene, state.art).catch(function () {
-        container.classList.add('wl-scene-failed'); // flat image remains visible elsewhere
+        container.classList.add('wl-scene-failed'); // the flat image stays visible
       });
     }
     var api = {
