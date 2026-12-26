@@ -193,3 +193,8 @@
   .wl-ed-stage { flex: 0 0 300px; position: sticky; top: 90px; }
   .wl-ed-controls { flex: 1; }
 }
+
+/* KAN-328: studio editor inside the upload panel */
+.wl-upload-editor { margin-bottom: 18px; }
+.wl-upload-editor > .wl-label { margin-bottom: 10px; }
+.wl-upload-lowres { font-size: 0.88em; color: #8B7355; background: #faf7f3; border: 1px solid #e0d8cd; border-radius: 6px; padding: 8px 12px; margin: 0 0 14px; }
