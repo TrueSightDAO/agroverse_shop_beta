@@ -13,9 +13,10 @@
   var BASE = '/assets/images/products/preview-scenes/';
   // label = [x0, y0, x1, y1] in the scene's pixels. Measured: 1189..1454 x 220..743, widened 2-4 px so no old-label edge shows
   // on the original photo. The envelope is cut out of that photo unchanged and
-  // centred on a dark espresso velvet background with a warm spotlight (generated in code, no AI). Aspect ~ 2:4.
+  // centred on our own Bahia farm photo of purple cacao pods
+  // (blog/bahia-photo-library/cocoa-pods-red-purple-trunk.jpg), softly blurred. Aspect ~ 2:4.
   var SCENES = [
-    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 620, height: 1000, label: [174, 236, 446, 765] }
+    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 820, height: 1000, label: [274, 236, 546, 765] }
   ];
   var cache = {};
 
