@@ -533,7 +533,15 @@
     // customer reordering shouldn't re-read the pitch under their own app.
     hide('wl-marketing-frame');
     show('wl-gallery');
+    signedIn = true;
+    placeCommunity();
+    showCommunityIfAny();
+    loadReview();
     await loadGallery();
+    // Chose "Start from this design" before signing in: continue to the studio.
+    var pendingStart = null;
+    try { pendingStart = JSON.parse(sessionStorage.getItem('wl_start_from') || 'null'); sessionStorage.removeItem('wl_start_from'); } catch (e) { pendingStart = null; }
+    if (pendingStart && pendingStart.image_path) openStudioFromPublic(pendingStart);
   }
 
   // Set right after a successful upload; consumed once by the next
@@ -541,10 +549,13 @@
   // already gone by the time the grid re-renders.
   var highlightDesignIdOnNextLoad = null;
 
+  var galleryGen = 0;
   async function loadGallery() {
     var grid = document.getElementById('wl-gallery-grid');
     var empty = document.getElementById('wl-gallery-empty');
-    grid.innerHTML = '';
+    // Saves, publishes and sign-in all refresh this list; only the newest
+    // refresh may draw, or overlapping ones would show every card twice.
+    var gen = ++galleryGen;
     hide('wl-gallery-error');
 
     var eh = await emailHash();
@@ -556,6 +567,8 @@
 
     try {
       var listed = await fetchMyDesigns();
+      if (gen !== galleryGen) return;
+      grid.innerHTML = '';
       if (listed.error) { error('wl-gallery-error', listed.error); return; }
       var designs = listed.designs;
 
@@ -600,6 +613,7 @@
         info.appendChild(name);
         info.appendChild(meta);
         info.appendChild(btn);
+        info.appendChild(publicationRow(d));
         card.appendChild(img);
         card.appendChild(info);
         grid.appendChild(card);
@@ -842,6 +856,7 @@
     hide('wl-upload-lowres');
     describeStatus('', false);
     document.getElementById('wl-describe-prompt').value = '';
+    hide('wl-based-on');
     setStudioCacao('81%');
     if (editor) {
       editor.clearBackground();
@@ -858,6 +873,7 @@
       p.style.display = p.getAttribute('data-pane') === name ? '' : 'none';
     });
     if (name === 'mine') loadMinePicker();
+    if (name === 'gallery') loadGalleryPicker();
   }
   Array.prototype.forEach.call(document.querySelectorAll('.wl-start-tab'), function (t) {
     t.addEventListener('click', function () { selectStartTab(t.getAttribute('data-tab')); });
@@ -872,6 +888,7 @@
       show('wl-upload-preview');
       show('wl-step3-label');
       show('wl-upload-order');
+      show('wl-upload-publish');
       sceneNote('wl-upload-scene', studioCacao());
       selectStartTab('describe');
       refreshSceneFromEditor();
@@ -1127,10 +1144,10 @@
     hide('wl-upload-error');
   });
 
-  async function saveDesign(thenOrder) {
+  async function saveDesign(thenOrder, publishOpts) {
     if (!client.publicKey) return;
     if (!editor && !pendingDesignFile) return;
-    var buttons = [document.getElementById('wl-upload-submit'), document.getElementById('wl-upload-order')];
+    var buttons = [document.getElementById('wl-upload-submit'), document.getElementById('wl-upload-order'), document.getElementById('wl-upload-publish')];
     hide('wl-upload-error');
     if (editor && !editor.rightsConfirmed()) {
       error('wl-upload-error', 'Please confirm you own or have the right to use the logo.');
@@ -1138,7 +1155,8 @@
     }
     var idleText = buttons.map(function (b) { return b.textContent; });
     buttons.forEach(function (b) { b.disabled = true; });
-    (thenOrder ? buttons[1] : buttons[0]).textContent = 'Saving…';
+    var busy = publishOpts ? buttons[2] : thenOrder ? buttons[1] : buttons[0];
+    busy.textContent = 'Saving…';
     function idle() { buttons.forEach(function (b, i) { b.disabled = false; b.textContent = idleText[i]; }); }
 
     var designId = crypto.randomUUID();
@@ -1202,6 +1220,12 @@
         setTimeout(function() { hide('wl-upload-success'); }, 4000);
         highlightDesignIdOnNextLoad = designId;
         if (thenOrder) orderAfterSave = designId;
+        if (publishOpts) {
+          // Saved first, then sent for review (the folder listing can lag, so retry).
+          publishDesign(designId, publishOpts, 5)
+            .then(function () { loadGallery(); })
+            .catch(function (e) { error('wl-gallery-error', 'Saved, but not yet published: ' + e.message + ' Use "Publish to gallery" on the design below.'); });
+        }
         loadGallery();
     }
 
@@ -1223,7 +1247,7 @@
       // On mobile data the connection can drop after Edgar has already saved
       // the design (iOS Safari reports "Load failed"; Gary's UAT 2026-12-26).
       // The design id is ours, so look for it before calling it a failure.
-      (thenOrder ? buttons[1] : buttons[0]).textContent = 'Checking…';
+      busy.textContent = 'Checking…';
       var landed = false;
       for (var attempt = 0; attempt < 5 && !landed; attempt++) {
         await new Promise(function (r) { setTimeout(r, 3000); });
@@ -1238,6 +1262,315 @@
 
   document.getElementById('wl-upload-submit').addEventListener('click', function () { saveDesign(false); });
   document.getElementById('wl-upload-order').addEventListener('click', function () { saveDesign(true); });
+  document.getElementById('wl-upload-publish').addEventListener('click', async function () {
+    if (editor && !editor.rightsConfirmed()) {
+      error('wl-upload-error', 'Please confirm you own or have the right to use the logo.');
+      return;
+    }
+    var preview = null;
+    if (editor) { try { preview = URL.createObjectURL(await editor.exportPNG()); } catch (e) { /* no preview */ } }
+    var opts = await askPublishDetails(preview, null);
+    if (opts) saveDesign(false, opts);
+  });
+
+  // ─── PUBLIC GALLERY (KAN-332/333) ──────────────────────────────────
+  // Customers publish a design credited to an artist name (never their email).
+  // A governor approves it first; approved designs show here for everyone, and
+  // anyone can start their own design from one (without the artist's logo).
+  var OCCASION_LABELS = {
+    birthday: 'Birthday', anniversary: 'Anniversary', wedding: 'Wedding', 'thank-you': 'Thank you',
+    holiday: 'Holiday', retreat: 'Retreat or gathering', corporate: 'Corporate gift', other: 'Something else'
+  };
+  var signedIn = false;
+  var community = { designs: [], total: 0, occasion: '', loaded: false };
+  var PAGE = 12;
+
+  function occasionLabel(o) { return OCCASION_LABELS[o] || 'Something else'; }
+
+  // Signed out the gallery sits under the hero (part of the pitch); signed in, under My Designs.
+  function placeCommunity() {
+    var sec = document.getElementById('wl-community');
+    var anchor = signedIn ? document.getElementById('wl-review') : document.querySelector('.wl-hero');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(sec, anchor.nextSibling);
+  }
+
+  function showCommunityIfAny() {
+    var visible = community.loaded && (community.total > 0 || community.occasion);
+    document.getElementById('wl-community').style.display = visible ? '' : 'none';
+  }
+
+  async function fetchPublic(offset, occasion) {
+    var q = '?limit=' + PAGE + '&offset=' + offset + (occasion ? '&occasion=' + encodeURIComponent(occasion) : '');
+    var resp = await fetch(EDGAR_BASE + '/dao/designs/public' + q);
+    var body = await resp.json().catch(function () { return {}; });
+    if (!resp.ok || body.status !== 'ok') throw new Error(body.error || 'gallery unavailable');
+    return body;
+  }
+
+  function publicCard(d, buttonText, onClick) {
+    var card = document.createElement('div');
+    card.className = 'wl-community-card';
+    var img = document.createElement('img');
+    img.src = EDGAR_BASE + d.image_path;
+    img.alt = 'Chocolate bar label designed by ' + d.display_name;
+    img.loading = 'lazy';
+    var artist = document.createElement('p');
+    artist.className = 'wl-community-artist';
+    artist.textContent = 'Design by ' + d.display_name;
+    var occ = document.createElement('span');
+    occ.className = 'wl-community-occasion';
+    occ.textContent = occasionLabel(d.occasion);
+    card.appendChild(img);
+    card.appendChild(artist);
+    card.appendChild(occ);
+    if (buttonText) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wl-btn wl-btn-primary wl-btn-small';
+      b.textContent = buttonText;
+      b.addEventListener('click', function () { onClick(d); });
+      card.appendChild(b);
+    }
+    return card;
+  }
+
+  function renderChips(occasions) {
+    var row = document.getElementById('wl-community-chips');
+    row.innerHTML = '';
+    [''].concat(occasions).forEach(function (o) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wl-chip';
+      b.setAttribute('aria-pressed', community.occasion === o ? 'true' : 'false');
+      b.textContent = o ? occasionLabel(o) : 'All';
+      b.addEventListener('click', function () { community.occasion = o; loadCommunity(); });
+      row.appendChild(b);
+    });
+  }
+
+  async function loadCommunity(more) {
+    var grid = document.getElementById('wl-community-grid');
+    try {
+      var body = await fetchPublic(more ? community.designs.length : 0, community.occasion);
+      community.designs = more ? community.designs.concat(body.designs) : body.designs;
+      community.total = body.total;
+      community.loaded = true;
+      if (!more) {
+        grid.innerHTML = '';
+        renderChips(body.occasions || []);
+      }
+      body.designs.forEach(function (d) { grid.appendChild(publicCard(d, 'Start from this design', startFromGallery)); });
+      document.getElementById('wl-community-more').style.display = community.designs.length < community.total ? '' : 'none';
+    } catch (e) {
+      community.loaded = false; // a gallery outage just hides the section
+    }
+    if (!document.getElementById('wl-order') || document.getElementById('wl-order').style.display === 'none') showCommunityIfAny();
+  }
+  document.getElementById('wl-community-more').addEventListener('click', function () { loadCommunity(true); });
+
+  function startFromGallery(d) {
+    if (!signedIn) {
+      // Remember the choice across the email sign-in, then continue to the studio.
+      try { sessionStorage.setItem('wl_start_from', JSON.stringify(d)); } catch (e) { /* private mode */ }
+      var note = document.getElementById('wl-community-note');
+      note.textContent = 'Sign in with your email below and we will open this design in the studio for you.';
+      note.style.display = '';
+      var auth = document.getElementById('wl-auth');
+      if (auth) auth.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      var email = document.getElementById('wl-email');
+      if (email) setTimeout(function () { email.focus({ preventScroll: true }); }, 450);
+      return;
+    }
+    openStudioFromPublic(d);
+  }
+
+  // Load an approved design into the studio: its clean background and layers
+  // (the artist's logo is never included), or the flat label as a background.
+  async function openStudioFromPublic(d) {
+    var panel = document.getElementById('wl-upload-panel');
+    if (panel.style.display === 'none') { resetStudio(); openUploadPanel(); }
+    hide('wl-upload-error');
+    try {
+      var bgBlob = await (await fetch(EDGAR_BASE + (d.background_path || d.image_path))).blob();
+      await useBackground(bgFromBlob(bgBlob), true);
+      var layers = { v: 1, background: { zoom: 1, offsetX: 0, offsetY: 0 }, logo: null, texts: [] };
+      if (d.layers_path) {
+        layers = await (await fetch(EDGAR_BASE + d.layers_path)).json();
+        layers.logo = null;
+      }
+      await editor.loadLayers(layers);
+      if (layers.cacao) setStudioCacao(layers.cacao);
+      var based = document.getElementById('wl-based-on');
+      based.textContent = 'Starting from a design by ' + d.display_name + '. Change anything you like; saving makes it your own design.';
+      based.style.display = '';
+      document.getElementById('wl-upload-preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      error('wl-upload-error', 'Could not open that design. Please try again.');
+    }
+  }
+
+  async function loadGalleryPicker() {
+    var grid = document.getElementById('wl-gallerystart-grid');
+    grid.innerHTML = '<p class="wl-mine-loading">Loading the gallery…</p>';
+    hide('wl-gallerystart-empty');
+    try {
+      var body = await fetchPublic(0, '');
+      grid.innerHTML = '';
+      if (!body.designs.length) { show('wl-gallerystart-empty'); return; }
+      body.designs.forEach(function (d) { grid.appendChild(publicCard(d, 'Start from this', openStudioFromPublic)); });
+    } catch (e) {
+      grid.innerHTML = '';
+      error('wl-upload-error', 'The gallery is unavailable right now. Please try again.');
+    }
+  }
+
+  // ── publishing ──
+  var publishResolve = null;
+  function askPublishDetails(previewUrl, current) {
+    var modal = document.getElementById('wl-publish-modal');
+    var name = document.getElementById('wl-publish-name');
+    var occ = document.getElementById('wl-publish-occasion');
+    var saved = '';
+    try { saved = localStorage.getItem('agroverse_wl_artist') || ''; } catch (e) { /* ignore */ }
+    name.value = (current && current.display_name) || saved;
+    occ.value = (current && current.occasion) || 'birthday';
+    document.getElementById('wl-publish-consent').checked = false;
+    document.getElementById('wl-publish-preview').src = previewUrl || '';
+    document.getElementById('wl-publish-preview').style.display = previewUrl ? '' : 'none';
+    hide('wl-publish-error');
+    updateCredit();
+    modal.style.display = '';
+    setTimeout(function () { name.focus(); }, 50);
+    return new Promise(function (resolve) { publishResolve = resolve; });
+  }
+  function updateCredit() {
+    var v = document.getElementById('wl-publish-name').value.replace(/\s+/g, ' ').trim();
+    document.getElementById('wl-publish-credit-name').textContent = 'Design by ' + (v || '…');
+  }
+  function closePublish(result) {
+    document.getElementById('wl-publish-modal').style.display = 'none';
+    if (publishResolve) { publishResolve(result); publishResolve = null; }
+  }
+  document.getElementById('wl-publish-name').addEventListener('input', updateCredit);
+  document.getElementById('wl-publish-cancel').addEventListener('click', function () { closePublish(null); });
+  document.getElementById('wl-publish-modal').addEventListener('click', function (e) { if (e.target.id === 'wl-publish-modal') closePublish(null); });
+  document.getElementById('wl-publish-confirm').addEventListener('click', function () {
+    var name = document.getElementById('wl-publish-name').value.replace(/\s+/g, ' ').trim();
+    if (!name) { error('wl-publish-error', 'Please enter the artist name to credit.'); return; }
+    if (/\S+@\S+\.\S+/.test(name)) { error('wl-publish-error', 'Please use a name, not an email address.'); return; }
+    if (!document.getElementById('wl-publish-consent').checked) { error('wl-publish-error', 'Please confirm you made this design or have the right to share it.'); return; }
+    try { localStorage.setItem('agroverse_wl_artist', name); } catch (e) { /* ignore */ }
+    closePublish({ name: name, occasion: document.getElementById('wl-publish-occasion').value });
+  });
+
+  // retries: right after a save, GitHub's folder listing can lag a few seconds.
+  async function publishDesign(designId, opts, retries) {
+    for (var attempt = 0; ; attempt++) {
+      var fields = { Timestamp: new Date().toISOString(), 'Design ID': designId, Public: opts ? 'yes' : 'no' };
+      if (opts) { fields['Display Name'] = opts.name; fields.Occasion = opts.occasion; }
+      var signed = await client.sign('DESIGN PUBLISH EVENT', fields);
+      var fd = new FormData();
+      fd.append('text', signed.shareText);
+      var resp = await fetch(EDGAR_BASE + '/dao/designs/publish', { method: 'POST', body: fd });
+      var body = await resp.json().catch(function () { return {}; });
+      if (resp.ok && body.status === 'ok') return body.publication;
+      if (resp.status === 404 && attempt < (retries || 0)) {
+        await new Promise(function (r) { setTimeout(r, 4000); });
+        continue;
+      }
+      throw new Error(body.error || 'Could not update the gallery. Please try again.');
+    }
+  }
+
+  function publicationRow(d) {
+    var row = document.createElement('div');
+    row.className = 'wl-pub-row';
+    var p = d.publication;
+    var label = document.createElement('span');
+    label.className = 'wl-pub-status' + (p ? ' wl-pub-status--' + p.status : '');
+    var action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'wl-btn wl-btn-outline wl-btn-small';
+    if (!p) {
+      label.textContent = 'Private';
+      action.textContent = 'Publish to gallery';
+    } else if (p.status === 'pending') {
+      label.textContent = 'In review · by ' + p.display_name;
+      action.textContent = 'Withdraw';
+    } else if (p.status === 'approved') {
+      label.textContent = 'Public · Design by ' + p.display_name;
+      action.textContent = 'Unpublish';
+    } else {
+      label.textContent = 'Not approved for the gallery';
+      action.textContent = 'Publish again';
+    }
+    var publishing = !p || p.status === 'rejected';
+    action.addEventListener('click', async function () {
+      hide('wl-gallery-error');
+      var opts = null;
+      if (publishing) {
+        opts = await askPublishDetails(d.image_url, p);
+        if (!opts) return;
+      }
+      action.disabled = true;
+      action.textContent = publishing ? 'Publishing…' : 'Removing…';
+      try {
+        await publishDesign(d.design_id, opts, 0);
+        await loadGallery();
+        loadCommunity();
+        loadReview();
+      } catch (e) {
+        action.disabled = false;
+        error('wl-gallery-error', e.message);
+        loadGallery();
+      }
+    });
+    row.appendChild(label);
+    row.appendChild(action);
+    return row;
+  }
+
+  // ── governor review ──
+  async function loadReview() {
+    var sec = document.getElementById('wl-review');
+    var grid = document.getElementById('wl-review-grid');
+    try {
+      var signed = await client.sign('DESIGNS PENDING REQUEST', { Timestamp: new Date().toISOString() });
+      var fd = new FormData();
+      fd.append('text', signed.shareText);
+      var resp = await fetch(EDGAR_BASE + '/dao/designs/pending', { method: 'POST', body: fd });
+      if (!resp.ok) { sec.style.display = 'none'; return; } // not a governor
+      var body = await resp.json();
+      grid.innerHTML = '';
+      if (!body.designs.length) { sec.style.display = 'none'; return; }
+      body.designs.forEach(function (d) {
+        var card = publicCard(d, null);
+        var row = document.createElement('div');
+        row.className = 'wl-review-actions';
+        [['approve', 'Approve', 'wl-btn-primary'], ['reject', 'Reject', '']].forEach(function (a) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'wl-btn wl-btn-small ' + a[2];
+          b.textContent = a[1];
+          b.addEventListener('click', async function () {
+            b.disabled = true;
+            var s2 = await client.sign('DESIGN REVIEW EVENT', { Timestamp: new Date().toISOString(), 'Design ID': d.design_id, Decision: a[0] });
+            var f2 = new FormData();
+            f2.append('text', s2.shareText);
+            await fetch(EDGAR_BASE + '/dao/designs/review', { method: 'POST', body: f2 }).catch(function () {});
+            loadReview();
+            loadCommunity();
+          });
+          row.appendChild(b);
+        });
+        card.appendChild(row);
+        grid.appendChild(card);
+      });
+      sec.style.display = (document.getElementById('wl-order').style.display === 'none') ? '' : 'none';
+    } catch (e) {
+      sec.style.display = 'none';
+    }
+  }
 
   // ─── ORDER ─────────────────────────────────────────────────────────
 
@@ -1248,6 +1581,8 @@
     // already hides it on the only path that reaches showOrder() today, but
     // this state should never depend on that.
     hide('wl-marketing-frame');
+    hide('wl-community');
+    hide('wl-review');
     show('wl-order');
     document.getElementById('wl-order-design-img').src = design.image_url;
     if (orderScene) orderScene.setArt(design.image_url);
@@ -1589,6 +1924,9 @@
       showSuccess(sessionId);
       return;
     }
+
+    placeCommunity();
+    loadCommunity();
 
     var em = params.get('em');
     var vk = params.get('vk');
