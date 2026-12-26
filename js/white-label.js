@@ -709,6 +709,17 @@
 
   // KAN-334: "On the bar" scene previews (js/white-label-preview.js). Optional:
   // if that script is missing the flat image is still shown, so nothing breaks.
+  // Hero CTA: jump to the email form and focus it (the form sits below the pitch).
+  var heroCta = document.getElementById('wl-hero-cta');
+  if (heroCta) heroCta.addEventListener('click', function (e) {
+    var auth = document.getElementById('wl-auth');
+    if (!auth || auth.style.display === 'none') return; // signed in: nothing to jump to
+    e.preventDefault();
+    auth.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var email = document.getElementById('wl-email');
+    if (email) setTimeout(function () { email.focus({ preventScroll: true }); }, 450);
+  });
+
   var uploadScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-upload-scene')) : null;
   var orderScene = window.WLPreview ? window.WLPreview.mount(document.getElementById('wl-order-scene')) : null;
 
