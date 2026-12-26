@@ -11,12 +11,14 @@
   'use strict';
 
   var BASE = '/assets/images/products/preview-scenes/';
-  // label = [x0, y0, x1, y1] in the scene's pixels. Measured: 1189..1454 x 220..743, widened 2-4 px so no old-label edge shows
-  // on the original photo. The envelope is cut out of that photo unchanged and
-  // centred on our own Bahia farm photo of purple cacao pods
-  // (blog/bahia-photo-library/cocoa-pods-red-purple-trunk.jpg), softly blurred. Aspect ~ 2:4.
+  // label = [x0, y0, x1, y1] in the scene's pixels. The envelope is cut out of
+  // 81-dark-chocolate-bar-50g-packaging.jpg unchanged (label measured there at
+  // 1189..1454 x 220..743, widened a few px so no old-label edge shows), scaled,
+  // and stood on the table in our own Bahia photo
+  // blog/bahia-photo-library/cocoa-still-life-beans-nibs-juice-jar.jpg, where the
+  // jar was, with the photo's cacao nibs kept in front of its base.
   var SCENES = [
-    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 820, height: 1000, label: [274, 236, 546, 765] }
+    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 820, height: 1000, label: [298, 231, 513, 649] }
   ];
   var cache = {};
 
