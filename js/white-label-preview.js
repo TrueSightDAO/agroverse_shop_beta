@@ -12,9 +12,9 @@
 
   var BASE = '/assets/images/products/preview-scenes/';
   // label = [x0, y0, x1, y1] in the scene's pixels. Measured: 1189..1454 x 220..743, widened 2-4 px so no old-label edge shows
-  // on the original photo, minus the 1019 px crop offset. Aspect 0.507 ~ 2:4.
+  // on the original photo, minus the 1128 px crop offset (envelope only, no gold bar). Aspect 0.507 ~ 2:4.
   var SCENES = [
-    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 578, height: 900, label: [168, 218, 440, 747] }
+    { id: 'dark-bar', name: '81% dark chocolate bar', src: 'dark-bar.jpg', width: 469, height: 900, label: [59, 218, 331, 747] }
   ];
   var cache = {};
 
