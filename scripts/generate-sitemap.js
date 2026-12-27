@@ -92,7 +92,9 @@ function buildBlogPostBlock(posts) {
   for (const { slug, mtime } of posts) {
     const lastmod = formatDate(mtime);
     lines.push('  <url>');
-    lines.push(`    <loc>${BASE_URL}/post/${slug}</loc>`);
+    // Trailing slash is REQUIRED: /post/<slug> 301s to /post/<slug>/, so the
+    // canonical <loc> must be the URL that actually returns 200 (KAN-324).
+    lines.push(`    <loc>${BASE_URL}/post/${slug}/</loc>`);
     lines.push(`    <lastmod>${lastmod}</lastmod>`);
     lines.push('    <changefreq>monthly</changefreq>');
     lines.push('    <priority>0.65</priority>');
@@ -108,7 +110,9 @@ function injectBlogIndexLastmod(xml, posts) {
     new Date(Math.max(...posts.map((p) => p.mtime.getTime())))
   );
   // Update lastmod for the /blog listing only (first occurrence after blog loc)
-  const blogLoc = `<loc>${BASE_URL}/blog</loc>`;
+  // Must match the trailing-slash form the sitemap actually carries, or this
+  // lastmod refresh silently no-ops (KAN-324).
+  const blogLoc = `<loc>${BASE_URL}/blog/</loc>`;
   const idx = xml.indexOf(blogLoc);
   if (idx === -1) return xml;
   const afterLoc = xml.indexOf('<lastmod>', idx);
