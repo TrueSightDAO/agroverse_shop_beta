@@ -199,6 +199,14 @@
   </url>
 
   <!-- Individual blog posts: auto-generated — run: npm run sitemap -->
+  <!-- Guides (SEO/AEO guide pages) -->
+  <url>
+    <loc>https://agroverse.shop/guides/cacao-nibs/</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
   <!-- BEGIN_AUTO_BLOG_POSTS -->
   <url>
     <loc>https://agroverse.shop/post/after-a-swamp-walk-to-century-old-cacao-trees/</loc>
